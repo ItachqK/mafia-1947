@@ -2,13 +2,19 @@ export type RoleId =
   | 'citizen'
   | 'mafia'
   | 'don'
+  | 'consigliere'
+  | 'blackmailer'
   | 'sheriff'
+  | 'sergeant'
   | 'doctor'
+  | 'nurse'
   | 'harlot'
-  | 'maniac'
-  | 'lawyer'
   | 'bodyguard'
+  | 'vigilante'
+  | 'hunter'
+  | 'lawyer'
   | 'mayor'
+  | 'maniac'
   | 'jester';
 
 export type Team = 'city' | 'mafia' | 'maniac' | 'jester';
@@ -29,9 +35,13 @@ export type NightStepKey =
   | 'bodyguard'
   | 'mafia'
   | 'donCheck'
+  | 'consigliere'
+  | 'blackmailer'
   | 'doctor'
   | 'lawyer'
   | 'sheriff'
+  | 'vigilante'
+  | 'hunter'
   | 'maniac';
 
 export type PlayerKind = 'online' | 'guest' | 'bot' | 'local';
@@ -66,9 +76,10 @@ export interface Player {
 export interface CheckRecord {
   night: number;
   actorId: string;
-  kind: 'sheriff' | 'don';
+  kind: 'sheriff' | 'don' | 'consigliere';
   targetId: string;
-  result: 'mafia' | 'clean' | 'sheriff' | 'not-sheriff' | 'blocked';
+  result: 'mafia' | 'clean' | 'sheriff' | 'not-sheriff' | 'blocked' | 'exact';
+  role?: RoleId | null;
 }
 
 export interface NightPicks {
@@ -76,21 +87,28 @@ export interface NightPicks {
   bodyguard: string | null;
   mafia: string | null;
   donCheck: string | null;
+  consigliere: string | null;
+  blackmailer: string | null;
   doctor: string | null;
   lawyer: string | null;
   sheriff: string | null;
+  vigilante: string | null;
+  hunter: string | null;
   maniac: string | null;
 }
 
 export interface NightOutcome {
   blockedId: string | null;
   savedId: string | null;
-  deaths: { id: string; cause: 'mafia' | 'maniac' | 'bodyguard' }[];
+  deaths: { id: string; cause: 'mafia' | 'maniac' | 'bodyguard' | 'vigilante' | 'hunter' }[];
   donCheck: { targetId: string; result: CheckRecord['result'] } | null;
   sheriffCheck: { targetId: string; result: CheckRecord['result'] } | null;
+  consigliereCheck: { targetId: string; role: RoleId | null } | null;
   bodyguardTarget: string | null;
   bodyguardSavedId: string | null;
   lawyerTarget: string | null;
+  blackmailedId: string | null;
+  hunterTarget: string | null;
 }
 
 export interface VoteResult {
@@ -121,13 +139,19 @@ export interface TimerState {
 export interface Setup {
   mafia: number;
   don: boolean;
+  consigliere: boolean;
+  blackmailer: boolean;
   sheriff: boolean;
+  sergeant: boolean;
   doctor: boolean;
+  nurse: boolean;
   harlot: boolean;
-  maniac: boolean;
-  lawyer: boolean;
   bodyguard: boolean;
+  vigilante: boolean;
+  hunter: boolean;
+  lawyer: boolean;
   mayor: boolean;
+  maniac: boolean;
   jester: boolean;
 }
 
@@ -167,6 +191,9 @@ export interface GameState {
   lastDoctorNight: number;
   lawyerUsed: boolean;
   lawyerShield: string | null;
+  blackmailedId: string | null;
+  vigilanteShots: number;
+  hunterMark: string | null;
   startedAt: number | null;
 }
 
@@ -192,6 +219,7 @@ export interface SelfView {
   checks: CheckRecord[];
   action: ActionView | null;
   votedFor: VoteTarget | null;
+  blackmailed: boolean;
 }
 
 export interface ActionView {

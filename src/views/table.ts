@@ -18,7 +18,7 @@ import {
   icon,
   roleChip,
 } from '../ui/dom';
-import { avatarArt } from '../ui/roleArt';
+import { seatFace } from '../ui/roleArt';
 import { brand, rulesButton, soundButton } from './common';
 import { phasePanel, playerModal } from './console';
 import { GamePlayerView, SpectatorView, playerOverlays } from './player';
@@ -35,6 +35,7 @@ type SeatContext = {
   app: App;
   state?: GameState;
   view?: ClientView;
+  seats: string[];
   targets: Set<string>;
   selected: string | null;
   actorId: string | null;
@@ -164,7 +165,7 @@ function seatCard(
     h(
       'span',
       { class: 'seat-photo' },
-      h('span', { class: 'seat-photo-art', html: avatarArt(player.id) }),
+      h('span', { class: 'seat-photo-art', html: seatFace(ctx.seats, index) }),
       isSpeaking
         ? h('span', { class: 'seat-mic-live' }, icon('mic', 11))
         : null,
@@ -555,6 +556,7 @@ export function hostTableView(app: App): HTMLElement {
     mode: 'host',
     app,
     state,
+    seats: state.players.map((p) => p.id),
     targets,
     selected,
     actorId: currentActor(state)?.id ?? null,
@@ -604,6 +606,7 @@ export function playerTableView(app: App): HTMLElement {
     mode: 'player',
     app,
     view,
+    seats: view.players.map((p) => p.id),
     targets,
     selected,
     actorId: action?.kind === 'night' ? self?.id ?? null : null,

@@ -86,6 +86,7 @@ export class App {
   createCode = '';
   createPin = '';
   createError = '';
+  setupSearch = '';
   hostPin: string | null = null;
   hostPinHash: string | null = null;
   micOn = false;

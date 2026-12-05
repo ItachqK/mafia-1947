@@ -163,6 +163,9 @@ export function tickTimers(root: ParentNode = document): void {
 
 export function checkText(check: CheckRecord): string {
   if (check.result === 'blocked') return 'ход заблокирован';
+  if (check.kind === 'consigliere') {
+    return check.role ? ROLES[check.role].name : 'роль скрыта';
+  }
   if (check.kind === 'sheriff') {
     return check.result === 'mafia' ? 'мафия' : 'не мафия';
   }
@@ -177,6 +180,10 @@ export function causeLabel(cause: string | null): string {
       return 'убит маньяком';
     case 'bodyguard':
       return 'погиб, защищая';
+    case 'vigilante':
+      return 'застрелен мстителем';
+    case 'hunter':
+      return 'ушёл с охотником';
     case 'lynch':
       return 'казнён городом';
     case 'admin':

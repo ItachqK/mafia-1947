@@ -10,7 +10,7 @@ import {
   targetsForCurrentStep,
   teamName,
 } from '../game/engine';
-import { ROLES, STEP_META, isMafiaRole, roleName } from '../game/roles';
+import { NIGHT_STEPS, ROLES, STEP_META, isMafiaRole, roleName } from '../game/roles';
 import {
   causeLabel,
   checkText,
@@ -534,30 +534,12 @@ function currentActorFor(state: GameState, key: keyof typeof STEP_META): Player 
 }
 
 function picksNote(state: GameState): HTMLElement {
+  const nameOf = (id: string | null) =>
+    state.players.find((p) => p.id === id)?.name ?? '—';
   const lines: string[] = [];
-  if (state.picks.harlot) {
-    lines.push(`Путана → ${state.players.find((p) => p.id === state.picks.harlot)?.name ?? '—'}`);
-  }
-  if (state.picks.bodyguard) {
-    lines.push(`Телохранитель → ${state.players.find((p) => p.id === state.picks.bodyguard)?.name ?? '—'}`);
-  }
-  if (state.picks.mafia) {
-    lines.push(`Мафия → ${state.players.find((p) => p.id === state.picks.mafia)?.name ?? '—'}`);
-  }
-  if (state.picks.donCheck) {
-    lines.push(`Дон проверяет → ${state.players.find((p) => p.id === state.picks.donCheck)?.name ?? '—'}`);
-  }
-  if (state.picks.doctor) {
-    lines.push(`Доктор → ${state.players.find((p) => p.id === state.picks.doctor)?.name ?? '—'}`);
-  }
-  if (state.picks.lawyer) {
-    lines.push(`Адвокат → ${state.players.find((p) => p.id === state.picks.lawyer)?.name ?? '—'}`);
-  }
-  if (state.picks.sheriff) {
-    lines.push(`Комиссар проверяет → ${state.players.find((p) => p.id === state.picks.sheriff)?.name ?? '—'}`);
-  }
-  if (state.picks.maniac) {
-    lines.push(`Маньяк → ${state.players.find((p) => p.id === state.picks.maniac)?.name ?? '—'}`);
+  for (const key of NIGHT_STEPS) {
+    const picked = state.picks[key];
+    if (picked) lines.push(`${STEP_META[key].short} → ${nameOf(picked)}`);
   }
   return h(
     'details',
@@ -658,6 +640,19 @@ function nightSummary(state: GameState): string {
         state.outcome.sheriffCheck.result === 'mafia' ? 'мафия' : state.outcome.sheriffCheck.result === 'blocked' ? 'ход заблокирован' : 'не мафия'
       }.`,
     );
+  }
+  if (state.outcome?.consigliereCheck) {
+    parts.push(
+      `Консильере узнал: ${name(state.outcome.consigliereCheck.targetId)} — ${
+        state.outcome.consigliereCheck.role ? roleName(state.outcome.consigliereCheck.role) : 'роль скрыта'
+      }.`,
+    );
+  }
+  if (state.outcome?.blackmailedId) {
+    parts.push(`Шантажист лишил голоса: ${name(state.outcome.blackmailedId)}.`);
+  }
+  if (state.outcome?.hunterTarget) {
+    parts.push(`Охотник метил: ${name(state.outcome.hunterTarget)}.`);
   }
   if (parts.length === 0) return 'Ночных действий не зафиксировано.';
   return parts.join(' ');

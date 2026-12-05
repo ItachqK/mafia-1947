@@ -6,7 +6,9 @@ import {
   setupTotal,
   validateSetup,
 } from '../game/engine';
+import { ROLES, ROLE_LIST } from '../game/roles';
 import { h, icon, kindLabel } from '../ui/dom';
+import { rolePhoto } from '../ui/roleArt';
 import { topbar } from './common';
 
 const PRESETS = [5, 6, 8, 10, 12, 15];
@@ -18,16 +20,8 @@ export function lobbyView(app: App): HTMLElement {
   const total = state.players.length;
   const online = state.mode === 'online';
   const error = validateSetup(state);
-  const specials =
-    counts.sheriff +
-    counts.doctor +
-    counts.harlot +
-    counts.maniac +
-    counts.lawyer +
-    counts.bodyguard +
-    counts.mayor +
-    counts.jester;
-  const mafia = counts.mafia + counts.don;
+  const mafiaTeam = counts.mafia + counts.don + counts.consigliere + counts.blackmailer;
+  const specials = setupTotal(state) - counts.citizen - mafiaTeam;
   const canStart = !error && total >= 5 && (!online || app.status === 'online');
 
   return h(
@@ -70,7 +64,7 @@ export function lobbyView(app: App): HTMLElement {
       { class: `lobby-grid${online ? '' : ' lobby-grid--local'}` },
       online ? invitePanel(app) : localPanel(),
       rosterPanel(app),
-      setupPanel(app, counts, mafia, specials, error, canStart),
+      setupPanel(app, counts, mafiaTeam, specials, error, canStart),
     ),
   );
 }
@@ -350,7 +344,7 @@ function setupPanel(
           'div',
           { class: 'counter-label' },
           h('b', { text: 'Мафия' }),
-          h('span', { text: 'включая дона' }),
+          h('span', { text: 'дон, консильере, шантажист' }),
         ),
         h(
           'div',
@@ -380,19 +374,7 @@ function setupPanel(
           ),
         ),
       ),
-      h(
-        'div',
-        { class: 'switch-list switch-list--roles' },
-        switchRow('Дон', 'глава семьи, решает выстрел', 'don', state.setup, counts.mafia > 0 || state.setup.don, app),
-        switchRow('Комиссар', 'ночная проверка на мафию', 'sheriff', state.setup, true, app),
-        switchRow('Доктор', 'лечит от выстрела', 'doctor', state.setup, true, app),
-        switchRow('Путана', 'блокирует чужой ход', 'harlot', state.setup, true, app),
-        switchRow('Маньяк', 'играет сам за себя', 'maniac', state.setup, true, app),
-        switchRow('Адвокат', 'отменяет одну казнь', 'lawyer', state.setup, true, app),
-        switchRow('Телохранитель', 'умирает вместо цели', 'bodyguard', state.setup, true, app),
-        switchRow('Мэр', 'голос считается за два', 'mayor', state.setup, true, app),
-        switchRow('Шут', 'побеждает через казнь', 'jester', state.setup, true, app),
-      ),
+      roleCatalog(app, state.setup),
     ),
     h(
       'div',
@@ -502,30 +484,79 @@ function setupPanel(
   );
 }
 
-function switchRow(
-  name: string,
-  hint: string,
-  key: 'don' | 'sheriff' | 'doctor' | 'harlot' | 'maniac' | 'lawyer' | 'bodyguard' | 'mayor' | 'jester',
-  setup: Setup,
-  enabled: boolean,
-  app: App,
-): HTMLElement {
-  const checked = Boolean(setup[key]);
+const CATALOG_ROLES = ROLE_LIST.filter((id) => id !== 'citizen' && id !== 'mafia');
+
+function catalogRows(app: App, setup: Setup): HTMLElement[] {
+  const query = app.setupSearch.trim().toLowerCase();
+  const mafiaSpecials =
+    Number(setup.don) + Number(setup.consigliere) + Number(setup.blackmailer);
+  const rows: HTMLElement[] = [];
+  for (const id of CATALOG_ROLES) {
+    const role = ROLES[id];
+    const text = `${role.name} ${role.tagline} ${role.description} ${role.teamLabel}`.toLowerCase();
+    if (query && !text.includes(query)) continue;
+    const key = id as Exclude<keyof Setup, 'mafia'>;
+    const checked = Boolean(setup[key]);
+    const enabled = role.team === 'mafia' ? checked || mafiaSpecials < setup.mafia : true;
+    rows.push(
+      h(
+        'label',
+        { class: `role-row role-row--${role.team}${checked ? ' is-on' : ''}${enabled ? '' : ' is-disabled'}` },
+        h('input', {
+          type: 'checkbox',
+          checked,
+          disabled: !enabled,
+          onchange: () => app.toggleSetupRole(key),
+        }),
+        h('span', { class: 'switch-track', 'aria-hidden': 'true' }),
+        h('img', { class: 'role-row-face', src: rolePhoto(id), alt: '', loading: 'lazy' }),
+        h(
+          'span',
+          { class: 'switch-text' },
+          h('b', { text: role.name }),
+          h('i', { text: role.tagline }),
+        ),
+      ),
+    );
+  }
+  if (rows.length === 0) {
+    rows.push(h('p', { class: 'role-catalog-empty', text: 'Такой роли нет. Попробуйте другое слово.' }));
+  }
+  return rows;
+}
+
+function roleCatalog(app: App, setup: Setup): HTMLElement {
+  const list = h('div', { class: 'role-catalog-list' });
+  const fill = () => {
+    list.replaceChildren(...catalogRows(app, setup));
+  };
+  fill();
   return h(
-    'label',
-    { class: `switch${enabled ? '' : ' is-disabled'}` },
-    h('input', {
-      type: 'checkbox',
-      checked,
-      disabled: !enabled,
-      onchange: () => app.toggleSetupRole(key),
-    }),
-    h('span', { class: 'switch-track', 'aria-hidden': 'true' }),
+    'div',
+    { class: 'role-catalog' },
     h(
-      'span',
-      { class: 'switch-text' },
-      h('b', { text: name }),
-      h('i', { text: hint }),
+      'div',
+      { class: 'role-catalog-search' },
+      icon('search', 15),
+      h('input', {
+        class: 'field field--search',
+        type: 'search',
+        placeholder: 'Найти роль: доктор, дон, шут…',
+        'aria-label': 'Поиск по ролям',
+        value: app.setupSearch,
+        autocomplete: 'off',
+        oninput: (event: Event) => {
+          app.setupSearch = (event.currentTarget as HTMLInputElement).value;
+          fill();
+        },
+      }),
+    ),
+    list,
+    h(
+      'p',
+      { class: 'role-catalog-note' },
+      icon('info', 13),
+      'Отмечайте роли, которые садятся за стол. Все свободные места займут мирные жители.',
     ),
   );
 }
