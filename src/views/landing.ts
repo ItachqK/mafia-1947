@@ -1,7 +1,7 @@
 import type { App } from '../app';
 import { ROLES } from '../game/roles';
 import type { RoleId } from '../game/types';
-import { h, icon, silhouette, stamp } from '../ui/dom';
+import { h, icon, pluralRu, silhouette, stamp } from '../ui/dom';
 import { brand, soundButton, rulesButton } from './common';
 
 export function landingView(app: App): HTMLElement {
@@ -170,7 +170,11 @@ export function landingView(app: App): HTMLElement {
                   null,
                   h('b', { text: `Незаконченная партия ${app.savedHost.code}` }),
                   h('span', {
-                    text: `${app.savedHost.players} игроков · ${app.savedHost.phase}`,
+                    text: `${app.savedHost.players} ${pluralRu(app.savedHost.players, [
+                      'игрок',
+                      'игрока',
+                      'игроков',
+                    ])} · ${app.savedHost.phase}`,
                   }),
                 ),
                 h(

@@ -20,6 +20,7 @@ export type HostEvents = {
   onAction: (viewerId: string, targetId: string, action: 'target' | 'vote') => void;
   onDrop: (viewerId: string) => void;
   onStatus: (status: 'connecting' | 'online' | 'reconnecting' | 'error', detail?: string) => void;
+  resend: (viewerId: string, spectator: boolean) => ClientView | null;
 };
 
 export class HostNet {
@@ -94,7 +95,18 @@ export class HostNet {
     if (!data || typeof data !== 'object') return;
     if (data.type === 'hello') {
       if (this.peers.has(peerId)) {
-        // Repeated hello from the same peer: just resend the latest view.
+        // The client may have missed the first welcome: resend the current view.
+        const mapping = this.peers.get(peerId);
+        if (!mapping) return;
+        const state = this.events.resend(mapping.viewerId, mapping.spectator);
+        if (state) {
+          this.sendRaw(peerId, {
+            type: 'welcome',
+            playerId: mapping.viewerId,
+            spectator: mapping.spectator,
+            state,
+          });
+        }
         return;
       }
       const result = this.events.onHello(data.name, data.playerId ?? null);

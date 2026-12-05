@@ -380,6 +380,8 @@ export class App {
         if (detail) toast(detail, 'error');
         if (this.mode === 'host') this.render();
       },
+      resend: (viewerId, spectator) =>
+        this.state ? clientView(this.state, spectator ? null : viewerId) : null,
     });
     this.hostNet = net;
 
