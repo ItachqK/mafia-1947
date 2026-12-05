@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://itachqk.github.io/mafia-1947/sitemap.xml
