@@ -1,7 +1,9 @@
 import type { App } from '../app';
 import type { CheckRecord, RoleId } from '../game/types';
 import { ROLES } from '../game/roles';
-import { checkText, h, icon, silhouette } from '../ui/dom';
+import { checkText, h, icon } from '../ui/dom';
+import { roleArt } from '../ui/roleArt';
+import { speakRole, speechAvailable, stopRoleVoice } from '../ui/voice';
 
 export function brand(mark = true): HTMLElement {
   return h(
@@ -176,6 +178,12 @@ export function rulesOverlay(app: App): HTMLElement {
               h('b', { text: 'Маньяк' }),
               h('span', { text: 'Остаться один против одного. Он ни с кем не в команде.' }),
             ),
+            h(
+              'div',
+              { class: 'win-line win-line--jester' },
+              h('b', { text: 'Шут' }),
+              h('span', { text: 'Добиться, чтобы город казнил его днём. Смерть ночью — поражение.' }),
+            ),
           ),
         ),
         h(
@@ -186,9 +194,11 @@ export function rulesOverlay(app: App): HTMLElement {
             'ol',
             { class: 'night-list' },
             h('li', null, h('b', { text: 'Путана' }), ' блокирует одного игрока. Его ход не сработает.'),
+            h('li', null, h('b', { text: 'Телохранитель' }), ' охраняет игрока и погибает вместо него, если на того напали.'),
             h('li', null, h('b', { text: 'Мафия' }), ' стреляет. Жертву выбирает дон, если он жив; иначе старший мафиози.'),
             h('li', null, h('b', { text: 'Дон' }), ' проверяет, комиссар ли перед ним.'),
             h('li', null, h('b', { text: 'Доктор' }), ' лечит одного игрока, включая себя. Одного и того же — не две ночи подряд.'),
+            h('li', null, h('b', { text: 'Адвокат' }), ' раз за партию защищает игрока от казни на следующий день.'),
             h('li', null, h('b', { text: 'Комиссар' }), ' проверяет, мафия ли перед ним. Маньяк для него — не мафия.'),
             h('li', null, h('b', { text: 'Маньяк' }), ' убивает одного игрока. Доктор может его спасти.'),
           ),
@@ -202,7 +212,9 @@ export function rulesOverlay(app: App): HTMLElement {
             { class: 'rule-list' },
             h('li', null, 'Сначала обсуждение. Ведущий включает таймер, но может поставить его на паузу.'),
             h('li', null, 'Потом голосование: один голос у каждого живого. Можно воздержаться.'),
+            h('li', null, 'Голос мэра считается за два. Остальные голоса — по одному.'),
             h('li', null, 'Казнят того, у кого больше всех голосов. При равенстве никто не умирает.'),
+            h('li', null, 'Если адвокат защитил игрока, казнь отменяется один раз за партию.'),
             h('li', null, 'Погибшие не разговаривают, не подсказывают и не голосуют. Но могут смотреть.'),
             h('li', null, 'Ведущий вскрывает роль погибшего и фиксирует событие в протоколе.'),
           ),
@@ -223,8 +235,12 @@ export function rulesOverlay(app: App): HTMLElement {
             h('li', null, 'Если дон заблокирован путаной, выстрела мафии в эту ночь нет.'),
             h('li', null, 'Если мафия и маньяк стреляют в одного и того же игрока, он умирает один раз.'),
             h('li', null, 'Доктор спасает и от мафии, и от маньяка.'),
+            h('li', null, 'Телохранитель погибает вместо защищённого игрока, если того не спас доктор.'),
+            h('li', null, 'Адвокат отменяет казнь один раз за партию и только на следующий день после своего хода.'),
+            h('li', null, 'Голос мэра считается за два. Это может создать равенство и отменить казнь.'),
             h('li', null, 'При равенстве голосов город никого не казнит.'),
             h('li', null, 'Если остались двое и среди них маньяк — победа маньяка.'),
+            h('li', null, 'Если город казнил шута, партия сразу заканчивается победой шута.'),
           ),
         ),
         h(
@@ -234,7 +250,7 @@ export function rulesOverlay(app: App): HTMLElement {
           h(
             'p',
             null,
-            'Ведущий создаёт комнату и отдаёт пятизначный код. Игроки заходят с телефонов, вводят имя и ждут раздачу. Связь идёт напрямую между браузерами: пока экран ведущего открыт, комната жива. После перезагрузки ведущий может вернуться в незаконченную партию с главной страницы.',
+            'Ведущий создаёт комнату и отдаёт пятизначный код. Игроки заходят с телефонов, вводят имя и ждут раздачу. Отдельный код ведущего нужен, чтобы вернуться к партии после перезагрузки. Связь идёт напрямую между браузерами: пока экран ведущего открыт, комната жива.',
           ),
         ),
       ),
@@ -277,10 +293,10 @@ export function roleCardContent(opts: {
       h('span', { text: `ДЕЛО № 1947 / ЛИСТ ${String(opts.seat ?? 1).padStart(2, '0')}` }),
       h('span', { class: 'role-card-classified', text: 'СЕКРЕТНО' }),
     ),
+    !opts.compact ? h('div', { class: 'role-card-art', html: roleArt(opts.role) }) : null,
     h(
       'div',
       { class: 'role-card-body' },
-      !opts.compact ? h('div', { class: 'role-card-silhouette' }, silhouette()) : null,
       h(
         'div',
         { class: 'role-card-main' },
@@ -338,7 +354,39 @@ export function roleCardContent(opts: {
     h(
       'footer',
       { class: 'role-card-foot' },
-      opts.note ? h('p', { class: 'role-card-note', text: opts.note }) : null,
+      h(
+        'div',
+        { class: 'role-card-foot-side' },
+        opts.note ? h('p', { class: 'role-card-note', text: opts.note }) : null,
+        speechAvailable()
+          ? h(
+              'div',
+              { class: 'role-card-voice' },
+              h(
+                'button',
+                {
+                  class: 'role-voice-btn',
+                  type: 'button',
+                  title: 'Озвучить роль',
+                  onclick: () => speakRole(opts.role, true),
+                },
+                icon('volume-2', 15),
+                'Озвучить',
+              ),
+              h(
+                'button',
+                {
+                  class: 'role-voice-btn',
+                  type: 'button',
+                  title: 'Остановить озвучку',
+                  onclick: () => stopRoleVoice(),
+                },
+                icon('volume-x', 15),
+                'Стоп',
+              ),
+            )
+          : null,
+      ),
       h(
         'button',
         { class: 'btn btn--primary', type: 'button', onclick: opts.onClose, 'data-focus': 'role-close' },

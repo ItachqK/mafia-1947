@@ -3,9 +3,10 @@ const KEY = 'mafia.sound.v1';
 
 export function soundEnabled(): boolean {
   try {
-    return localStorage.getItem(KEY) === '1';
+    const stored = localStorage.getItem(KEY);
+    return stored === null ? true : stored === '1';
   } catch {
-    return false;
+    return true;
   }
 }
 

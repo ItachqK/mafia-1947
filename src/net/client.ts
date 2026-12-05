@@ -7,6 +7,8 @@ export type ClientEvents = {
   onClose: () => void;
   onError: (message: string) => void;
   onKicked: () => void;
+  onStream: (stream: MediaStream, peerId: string) => void;
+  onStreamEnd: (peerId: string) => void;
 };
 
 export type Welcome = { viewerId: string; spectator: boolean; state: ClientView };
@@ -51,12 +53,17 @@ export class ClientNet {
     });
 
     room.onPeerLeave((context) => {
+      this.events.onStreamEnd(context.peerId);
       if (context.peerId !== this.hostPeerId) return;
       this.hostPeerId = null;
       if (this.welcomed) {
         this.welcomed = false;
         this.events.onClose();
       }
+    });
+
+    room.onPeerStream((stream, context) => {
+      this.events.onStream(stream, context.peerId);
     });
 
     room.onError(() => {
@@ -169,6 +176,20 @@ export class ClientNet {
     void this.action.send(message, { target: this.hostPeerId }).catch(() => {
       /* ignore */
     });
+  }
+
+  async addMicStream(stream: MediaStream): Promise<void> {
+    if (!this.room || !this.welcomed) throw new Error('Комната ещё не готова к голосу.');
+    await this.room.addStream(stream);
+  }
+
+  removeMicStream(stream: MediaStream): void {
+    if (!this.room) return;
+    try {
+      this.room.removeStream(stream);
+    } catch {
+      /* ignore */
+    }
   }
 
   destroy(notify = true): void {

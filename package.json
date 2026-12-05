@@ -1,9 +1,9 @@
 {
   "name": "mafia-1947",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "Мафия 1947 — городская игра с ведущим, онлайн-комнатами и протоколом партии",
+  "description": "Мафия 1947 — городская игра с отдельным ведущим, тёмным столом, 11 ролями, озвучкой карт и микрофоном",
   "homepage": "https://itachqk.github.io/mafia-1947/",
   "repository": {
     "type": "git",

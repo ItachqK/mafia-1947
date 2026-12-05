@@ -1,6 +1,7 @@
 import { ICONS } from '../icons';
 import type { CheckRecord, RoleId, TimerState } from '../game/types';
 import { ROLES } from '../game/roles';
+import { avatarArt } from './roleArt';
 
 export type Child = Node | string | number | null | undefined | false;
 
@@ -70,13 +71,11 @@ export function stamp(text: string, tone: 'red' | 'green' | 'brass' = 'red', ext
   return h('span', { class: `stamp stamp--${tone} ${extra}`.trim(), text });
 }
 
-export function portrait(name: string, size: 'sm' | 'md' | 'lg' = 'md'): HTMLElement {
-  const initial = name.trim().charAt(0).toUpperCase() || '?';
+export function portrait(name: string, size: 'sm' | 'md' | 'lg' = 'md', seed = name): HTMLElement {
   return h(
     'span',
     { class: `portrait portrait--${size}`, 'aria-hidden': 'true' },
-    h('span', { class: 'portrait-finger', html: ICONS.fingerprint }),
-    h('span', { class: 'portrait-initial', text: initial }),
+    h('span', { class: 'portrait-art', html: avatarArt(seed) }),
   );
 }
 
@@ -149,6 +148,17 @@ export function tickTimers(root: ParentNode = document): void {
     el.classList.toggle('is-low', remaining > 0 && remaining < 30000);
     el.classList.toggle('is-over', remaining <= 0);
   });
+  root.querySelectorAll<HTMLElement>('[data-timer-dial]').forEach((el) => {
+    const running = el.dataset.running === '1';
+    const remaining = running
+      ? Number(el.dataset.ends) - Date.now()
+      : Number(el.dataset.remaining);
+    const duration = Number(el.dataset.duration) || 1;
+    const fraction = Math.max(0, Math.min(1, remaining / duration));
+    el.style.setProperty('--p', String(fraction));
+    el.classList.toggle('is-low', remaining > 0 && remaining < 30000);
+    el.classList.toggle('is-over', remaining <= 0);
+  });
 }
 
 export function checkText(check: CheckRecord): string {
@@ -165,6 +175,8 @@ export function causeLabel(cause: string | null): string {
       return 'убит мафией';
     case 'maniac':
       return 'убит маньяком';
+    case 'bodyguard':
+      return 'погиб, защищая';
     case 'lynch':
       return 'казнён городом';
     case 'admin':
@@ -302,6 +314,9 @@ export function promptDialog(opts: {
   confirmLabel: string;
   maxLength?: number;
   placeholder?: string;
+  hint?: string;
+  type?: string;
+  inputmode?: string;
 }): Promise<string | null> {
   return new Promise((resolve) => {
     const root = document.getElementById('modal-root');
@@ -321,6 +336,9 @@ export function promptDialog(opts: {
       value: opts.value ?? '',
       maxlength: opts.maxLength ?? 24,
       placeholder: opts.placeholder ?? '',
+      type: opts.type ?? 'text',
+      inputmode: opts.inputmode ?? 'text',
+      autocomplete: 'off',
       'data-focus': 'prompt-input',
     });
     const submit = () => {
@@ -351,6 +369,7 @@ export function promptDialog(opts: {
         h('span', { class: 'dialog-kicker', text: 'Новая запись' }),
         h('h2', { class: 'dialog-title', text: opts.title }),
         h('label', { class: 'field-label', text: opts.label }, input),
+        opts.hint ? h('p', { class: 'dialog-hint', text: opts.hint }) : null,
         h(
           'div',
           { class: 'dialog-actions' },

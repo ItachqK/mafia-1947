@@ -40,19 +40,22 @@ import { isMafiaRole } from './game/roles';
 import { ClientNet } from './net/client';
 import { HostNet } from './net/host';
 import { setSoundEnabled, soundEnabled, playSound } from './ui/audio';
+import { speakRole, stopRoleVoice } from './ui/voice';
 import {
   confirmDialog,
   copyText,
   downloadText,
   h,
+  promptDialog,
   tickTimers,
   toast,
 } from './ui/dom';
 import { roleCardContent, rulesOverlay } from './views/common';
-import { consoleView } from './views/console';
 import { landingView } from './views/landing';
 import { lobbyView } from './views/lobby';
 import { playerView } from './views/player';
+import { createRoomOverlay } from './views/createRoom';
+import { hostTableView, playerTableView } from './views/table';
 
 const LOCAL_KEY = 'mafia.local.v1';
 const HOST_KEY = 'mafia.host.v1';
@@ -64,7 +67,7 @@ type Status = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'error';
 type Tab = 'game' | 'players' | 'log';
 
 type SavedSession = { code: string; name: string; playerId: string };
-type SavedHostSummary = { code: string; phase: string; players: number };
+type SavedHostSummary = { code: string; phase: string; players: number; hasPin: boolean };
 
 export class App {
   private root: HTMLElement;
@@ -79,6 +82,15 @@ export class App {
   joinOpen = false;
   joinCode = '';
   joinName = '';
+  createOpen = false;
+  createCode = '';
+  createPin = '';
+  createError = '';
+  hostPin: string | null = null;
+  hostPinHash: string | null = null;
+  micOn = false;
+  micBusy = false;
+  speakingIds = new Set<string>();
   tab: Tab = 'game';
   rolesHidden = false;
   soundOn = soundEnabled();
@@ -94,6 +106,9 @@ export class App {
 
   private hostNet: HostNet | null = null;
   private clientNet: ClientNet | null = null;
+  private micStream: MediaStream | null = null;
+  private micAttachedNet: object | null = null;
+  private remoteAudio = new Map<string, HTMLAudioElement>();
   private pendingJoin: { code: string; name: string; resumeId: string | null } | null = null;
   private retryTimer: number | null = null;
   private retryCount = 0;
@@ -141,6 +156,17 @@ export class App {
       if (this.mode === 'local' && this.state) this.saveLocal();
       if (this.mode === 'host' && this.state) this.saveHost();
     });
+    document.addEventListener(
+      'click',
+      () => {
+        for (const audio of this.remoteAudio.values()) {
+          void audio.play().catch(() => {
+            /* still blocked */
+          });
+        }
+      },
+      true,
+    );
     window.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
       if (this.rulesOpen) this.closeRules();
@@ -166,9 +192,10 @@ export class App {
 
     let content: HTMLElement;
     if (this.mode === 'client') {
-      content = playerView(this);
+      content = this.view && this.view.phase !== 'lobby' ? playerTableView(this) : playerView(this);
     } else if (this.mode && this.state) {
-      content = this.state.phase === 'lobby' ? lobbyView(this) : consoleView(this);
+      content =
+        this.state.phase === 'lobby' ? lobbyView(this) : hostTableView(this);
     } else {
       content = landingView(this);
     }
@@ -179,6 +206,7 @@ export class App {
       if (overlay) this.root.append(overlay);
     }
     if (this.rulesOpen) this.root.append(rulesOverlay(this));
+    if (this.createOpen) this.root.append(createRoomOverlay(this));
 
     tickTimers(this.root);
     this.updateTitle();
@@ -317,15 +345,72 @@ export class App {
 
   async createRoom(): Promise<void> {
     if (this.busy) return;
+    this.createOpen = true;
+    this.createCode = makeCode();
+    this.createPin = makePin();
+    this.createError = '';
+    this.joinOpen = false;
+    this.uiError = '';
+    this.render();
+    window.setTimeout(() => {
+      this.root.querySelector<HTMLInputElement>('[data-focus="create-code"]')?.focus();
+    }, 60);
+  }
+
+  closeCreateRoom(): void {
+    this.createOpen = false;
+    this.createError = '';
+    this.render();
+  }
+
+  regenerateCreateCode(): void {
+    this.createCode = makeCode();
+    this.createError = '';
+    this.render();
+    window.setTimeout(() => {
+      this.root.querySelector<HTMLInputElement>('[data-focus="create-code"]')?.focus();
+    }, 40);
+  }
+
+  regenerateCreatePin(): void {
+    this.createPin = makePin();
+    this.createError = '';
+    this.render();
+    window.setTimeout(() => {
+      this.root.querySelector<HTMLInputElement>('[data-focus="create-pin"]')?.focus();
+    }, 40);
+  }
+
+  async copyHostPin(): Promise<void> {
+    if (!this.hostPin) return;
+    const ok = await copyText(this.hostPin);
+    toast(ok ? 'Код ведущего скопирован.' : 'Не удалось скопировать код.', ok ? 'success' : 'error');
+  }
+
+  async createRoomWith(code: string, pin: string): Promise<void> {
+    const normalizedCode = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const normalizedPin = pin.trim().replace(/\D/g, '');
+    if (normalizedCode.length !== 5) {
+      this.createError = 'Код комнаты — ровно пять символов: латинские буквы и цифры.';
+      this.render();
+      return;
+    }
+    if (normalizedPin.length < 4 || normalizedPin.length > 6) {
+      this.createError = 'Код ведущего — от 4 до 6 цифр.';
+      this.render();
+      return;
+    }
+    this.createOpen = false;
     this.busy = true;
     this.uiError = '';
     this.joinOpen = false;
     this.savedHost = null;
     this.qrDataUrl = null;
-    const code = makeCode();
-    const state = createState('online', code);
+    this.hostPin = normalizedPin;
+    this.hostPinHash = await hashPin(normalizedPin);
+    const state = createState('online', normalizedCode);
     state.hostName = 'Ведущий';
-    await this.connectHost(state, code, false);
+    await this.connectHost(state, normalizedCode, false);
   }
 
   startLocal(): void {
@@ -343,13 +428,37 @@ export class App {
 
   async resumeHost(): Promise<void> {
     if (this.busy) return;
-    const saved = readHostState();
-    if (!saved) {
+    const record = readHostState();
+    if (!record) {
       toast('Сохранённая партия не найдена.', 'error');
       this.savedHost = null;
       this.render();
       return;
     }
+    if (record.pinHash) {
+      const entered = await promptDialog({
+        title: 'Код ведущего',
+        label: 'Введите код, который вы задали при создании комнаты',
+        confirmLabel: 'Открыть комнату',
+        placeholder: '••••',
+        maxLength: 6,
+        type: 'password',
+        inputmode: 'numeric',
+        hint: 'Код нужен, чтобы вернуться к партии после перезагрузки.',
+      });
+      if (!entered) return;
+      const hash = await hashPin(entered);
+      if (hash !== record.pinHash) {
+        toast('Неверный код ведущего. Попробуйте ещё раз.', 'error');
+        return;
+      }
+      this.hostPin = entered;
+      this.hostPinHash = record.pinHash;
+    } else {
+      this.hostPin = null;
+      this.hostPinHash = null;
+    }
+    const saved = record.state;
     this.busy = true;
     this.uiError = '';
     saved.players.forEach((p) => {
@@ -375,6 +484,9 @@ export class App {
       onHello: (name, requestedId) => this.handleHello(name, requestedId),
       onAction: (viewerId, targetId, action) => this.handleRemoteAction(viewerId, targetId, action),
       onDrop: (viewerId) => this.handleDrop(viewerId),
+      onVoice: (viewerId, on) => this.handleRemoteVoice(viewerId, on),
+      onStream: (stream, peerId) => this.handleRemoteStream(stream, peerId),
+      onStreamEnd: (peerId) => this.handleRemoteStreamEnd(peerId),
       onStatus: (status, detail) => {
         this.status = status;
         if (detail) toast(detail, 'error');
@@ -406,6 +518,8 @@ export class App {
         this.uiError = message;
         this.mode = null;
         this.state = null;
+        this.hostPin = null;
+        this.hostPinHash = null;
         if (!resume) clearStored(HOST_KEY);
         this.render();
         toast(message, 'error');
@@ -585,6 +699,7 @@ export class App {
   startFirstNight(): void {
     if (!this.state || this.state.phase !== 'deal') return;
     startNight(this.state);
+    if (this.state.mode === 'local') this.rolesHidden = false;
     this.timerHandledKey = '';
     this.afterMutation();
     playSound('click');
@@ -598,6 +713,7 @@ export class App {
     this.revealAdvance = true;
     this.render();
     playSound('stamp');
+    if (this.soundOn) window.setTimeout(() => speakRole(player.role!, false), 500);
   }
 
   advanceDeal(): void {
@@ -610,6 +726,7 @@ export class App {
     const advance = this.revealAdvance;
     this.revealPlayerId = null;
     this.revealAdvance = false;
+    stopRoleVoice();
     if (advance && this.state?.phase === 'deal') advanceDeal(this.state);
     this.afterMutation();
   }
@@ -637,7 +754,7 @@ export class App {
         kicker: this.revealAdvance ? 'Передайте устройство дальше' : 'Карта игрока',
         buttonLabel: this.revealAdvance ? 'Скрыть и передать' : 'Скрыть',
         note: this.revealAdvance
-          ? 'После закрытия карта перейдёт к следующему игроку.'
+          ? 'После закрытия карта перейдёт к следующему игроку. Если рядом сидят игроки, наденьте наушники или нажмите «Стоп».'
           : 'Покажите экран игроку. После закрытия карта исчезнет.',
         checks,
         teammates,
@@ -864,6 +981,7 @@ export class App {
   toggleSound(): void {
     this.soundOn = !this.soundOn;
     setSoundEnabled(this.soundOn);
+    if (!this.soundOn) stopRoleVoice();
     this.render();
   }
 
@@ -881,6 +999,7 @@ export class App {
       this.roleIntroOpen = true;
       this.roleModalOpen = false;
       playSound('stamp');
+      if (this.soundOn) window.setTimeout(() => speakRole(view.self!.role, false), 550);
     }
   }
 
@@ -893,11 +1012,13 @@ export class App {
 
   closeRoleModal(): void {
     this.roleModalOpen = false;
+    stopRoleVoice();
     this.render();
   }
 
   closeRoleIntro(): void {
     this.roleIntroOpen = false;
+    stopRoleVoice();
     this.render();
   }
 
@@ -918,6 +1039,160 @@ export class App {
     this.clientNet?.send({ type: 'action', action: 'vote', targetId });
   }
 
+  micAllowed(): boolean {
+    if (this.mode === 'host' && this.state) {
+      return this.state.phase !== 'lobby' && this.state.phase !== 'ended';
+    }
+    if (this.mode === 'client' && this.view?.self) {
+      const self = this.view.self;
+      if (!self.alive) return false;
+      if (this.view.phase === 'day' || this.view.phase === 'vote') return true;
+      if (this.view.phase === 'night' && self.action?.kind === 'night') return true;
+    }
+    return false;
+  }
+
+  async toggleMic(): Promise<void> {
+    if (this.micBusy) return;
+    if (this.mode !== 'host' && this.mode !== 'client') return;
+    if (this.micOn) {
+      this.setMicEnabled(false);
+      this.render();
+      return;
+    }
+    if (!this.micAllowed()) {
+      toast(
+        this.mode === 'client'
+          ? 'Микрофон доступен в свой ночной ход, в обсуждении и на голосовании.'
+          : 'Микрофон доступен во время партии.',
+        'error',
+      );
+      return;
+    }
+    this.micBusy = true;
+    this.render();
+    try {
+      if (!this.micStream) {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('Браузер не поддерживает микрофон.');
+        }
+        this.micStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      }
+      await this.attachMicStream();
+      this.setMicEnabled(true);
+      this.micBusy = false;
+      this.render();
+    } catch (error) {
+      this.micBusy = false;
+      if (this.micStream) {
+        const stream = this.micStream;
+        stream.getTracks().forEach((track) => track.stop());
+        const net = this.mode === 'host' ? this.hostNet : this.clientNet;
+        net?.removeMicStream(stream);
+        this.micStream = null;
+        this.micAttachedNet = null;
+      }
+      this.render();
+      const message =
+        error instanceof DOMException && error.name === 'NotAllowedError'
+          ? 'Браузер не дал доступ к микрофону. Разрешите его в настройках сайта.'
+          : error instanceof Error
+            ? error.message
+            : 'Не удалось включить микрофон.';
+      toast(message, 'error');
+    }
+  }
+
+  private async attachMicStream(): Promise<void> {
+    if (!this.micStream) return;
+    const net = this.mode === 'host' ? this.hostNet : this.clientNet;
+    if (!net) return;
+    if (this.micAttachedNet === net) return;
+    await net.addMicStream(this.micStream);
+    this.micAttachedNet = net;
+  }
+
+  private setMicEnabled(on: boolean): void {
+    this.micOn = on;
+    if (on) {
+      this.micStream?.getAudioTracks().forEach((track) => {
+        track.enabled = true;
+      });
+    } else {
+      const stream = this.micStream;
+      if (stream) {
+        stream.getTracks().forEach((track) => track.stop());
+        const net = this.mode === 'host' ? this.hostNet : this.clientNet;
+        net?.removeMicStream(stream);
+      }
+      this.micStream = null;
+      this.micAttachedNet = null;
+    }
+    if (this.mode === 'client' && this.clientNet) {
+      this.clientNet.send({ type: 'voice', on });
+    }
+  }
+
+  private handleRemoteVoice(viewerId: string, on: boolean): void {
+    if (on) this.speakingIds.add(viewerId);
+    else this.speakingIds.delete(viewerId);
+    if (this.mode === 'host') this.render();
+  }
+
+  private handleRemoteStream(stream: MediaStream, peerId: string): void {
+    let audio = this.remoteAudio.get(peerId);
+    if (!audio) {
+      audio = document.createElement('audio');
+      audio.autoplay = true;
+      audio.setAttribute('playsinline', '');
+      audio.className = 'remote-audio';
+      document.body.append(audio);
+      this.remoteAudio.set(peerId, audio);
+    }
+    audio.srcObject = stream;
+    void audio.play().catch(() => {
+      /* autoplay may need a gesture; retried on the next click */
+    });
+  }
+
+  private handleRemoteStreamEnd(peerId: string): void {
+    const audio = this.remoteAudio.get(peerId);
+    if (!audio) return;
+    audio.pause();
+    audio.srcObject = null;
+    audio.remove();
+    this.remoteAudio.delete(peerId);
+  }
+
+  private clearRemoteAudio(): void {
+    for (const audio of this.remoteAudio.values()) {
+      audio.pause();
+      audio.srcObject = null;
+      audio.remove();
+    }
+    this.remoteAudio.clear();
+  }
+
+  private stopVoiceChat(): void {
+    if (this.micOn) this.setMicEnabled(false);
+    this.micStream?.getTracks().forEach((track) => track.stop());
+    this.micStream = null;
+    this.micOn = false;
+    this.micAttachedNet = null;
+    this.speakingIds.clear();
+    this.clearRemoteAudio();
+  }
+
+  private syncMicState(): void {
+    if (this.micOn && !this.micAllowed()) this.setMicEnabled(false);
+  }
+
   private onClientState(view: ClientView): void {
     if (view.timer) {
       const skew = Date.now() - view.serverTime;
@@ -928,6 +1203,7 @@ export class App {
     this.uiError = '';
     this.spectator = view.spectator;
     this.considerRoleIntro(view);
+    this.syncMicState();
     if (view.phase === 'ended' && view.winner) {
       window.setTimeout(() => playSound('win'), 200);
     }
@@ -936,6 +1212,8 @@ export class App {
 
   private onClientClose(): void {
     if (this.mode !== 'client' || this.leaving) return;
+    if (this.micOn) this.setMicEnabled(false);
+    this.micAttachedNet = null;
     if (this.view?.phase === 'ended') {
       this.status = 'error';
       this.uiError = 'Ведущий закрыл комнату. Партия уже окончена.';
@@ -980,6 +1258,8 @@ export class App {
         onClose: () => this.onClientClose(),
         onError: (message) => toast(message, 'error'),
         onKicked: () => this.onClientKicked(),
+        onStream: (stream, peerId) => this.handleRemoteStream(stream, peerId),
+        onStreamEnd: (peerId) => this.handleRemoteStreamEnd(peerId),
       },
     );
     this.clientNet = net;
@@ -1103,6 +1383,7 @@ export class App {
 
   private handleDrop(viewerId: string): void {
     if (!this.state) return;
+    this.speakingIds.delete(viewerId);
     const player = this.state.players.find((p) => p.id === viewerId);
     if (!player) return;
     player.connected = false;
@@ -1117,6 +1398,7 @@ export class App {
       if (this.mode === 'local') this.saveLocal();
       if (this.mode === 'host') this.saveHost();
     }
+    this.syncMicState();
     this.broadcast();
     this.render();
     this.maybeBots();
@@ -1236,7 +1518,14 @@ export class App {
   private saveHost(): void {
     if (!this.state || this.mode !== 'host') return;
     try {
-      localStorage.setItem(HOST_KEY, JSON.stringify({ state: this.state, savedAt: Date.now() }));
+      localStorage.setItem(
+        HOST_KEY,
+        JSON.stringify({
+          state: this.state,
+          savedAt: Date.now(),
+          pinHash: this.hostPinHash,
+        }),
+      );
     } catch {
       /* ignore */
     }
@@ -1285,6 +1574,8 @@ export class App {
       this.hostNet = null;
       clearStored(HOST_KEY);
       this.savedHost = null;
+      this.hostPin = null;
+      this.hostPinHash = null;
     }
     if (mode === 'local') {
       clearStored(LOCAL_KEY);
@@ -1302,6 +1593,8 @@ export class App {
     this.clearBotTimers();
     this.clearAdvanceTimer();
     this.clearVoteCloseTimer();
+    stopRoleVoice();
+    this.stopVoiceChat();
     this.mode = null;
     this.state = null;
     this.view = null;
@@ -1367,6 +1660,26 @@ function makeCode(): string {
   return code;
 }
 
+function makePin(): string {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+async function hashPin(pin: string): Promise<string> {
+  const value = `mafia-1947:${pin.trim()}`;
+  try {
+    const bytes = new TextEncoder().encode(value);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  } catch {
+    let hash = 2166136261;
+    for (let i = 0; i < value.length; i += 1) {
+      hash ^= value.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return `fallback-${(hash >>> 0).toString(16)}`;
+  }
+}
+
 function makeToken(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -1417,13 +1730,17 @@ function readLocalState(): GameState | null {
   }
 }
 
-function readHostState(): GameState | null {
+function readHostState(): { state: GameState; pinHash: string | null } | null {
   try {
     const raw = localStorage.getItem(HOST_KEY);
     if (!raw) return null;
-    const value = JSON.parse(raw) as { state?: GameState; savedAt?: number };
+    const value = JSON.parse(raw) as {
+      state?: GameState;
+      savedAt?: number;
+      pinHash?: string | null;
+    };
     if (!value?.state || value.state.version !== 1) return null;
-    return value.state;
+    return { state: value.state, pinHash: value.pinHash ?? null };
   } catch {
     return null;
   }
@@ -1433,7 +1750,11 @@ function readHostSummary(): SavedHostSummary | null {
   try {
     const raw = localStorage.getItem(HOST_KEY);
     if (!raw) return null;
-    const value = JSON.parse(raw) as { state?: GameState; savedAt?: number };
+    const value = JSON.parse(raw) as {
+      state?: GameState;
+      savedAt?: number;
+      pinHash?: string | null;
+    };
     if (!value?.state || !value.savedAt) return null;
     if (Date.now() - value.savedAt > 8 * 60 * 60 * 1000) return null;
     if (value.state.phase === 'ended' || !value.state.code) return null;
@@ -1441,6 +1762,7 @@ function readHostSummary(): SavedHostSummary | null {
       code: value.state.code,
       phase: hostPhaseLabel(value.state),
       players: value.state.players.length,
+      hasPin: !!value.pinHash,
     };
   } catch {
     return null;

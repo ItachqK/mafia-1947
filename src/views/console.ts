@@ -274,7 +274,7 @@ function logDock(app: App, state: GameState): HTMLElement {
   );
 }
 
-function phasePanel(app: App, state: GameState): HTMLElement {
+export function phasePanel(app: App, state: GameState): HTMLElement {
   if (state.phase === 'deal') return dealPanel(app, state);
   if (state.phase === 'night') return nightPanel(app, state);
   if (state.phase === 'morning') return morningPanel(app, state);
@@ -538,6 +538,9 @@ function picksNote(state: GameState): HTMLElement {
   if (state.picks.harlot) {
     lines.push(`Путана → ${state.players.find((p) => p.id === state.picks.harlot)?.name ?? '—'}`);
   }
+  if (state.picks.bodyguard) {
+    lines.push(`Телохранитель → ${state.players.find((p) => p.id === state.picks.bodyguard)?.name ?? '—'}`);
+  }
   if (state.picks.mafia) {
     lines.push(`Мафия → ${state.players.find((p) => p.id === state.picks.mafia)?.name ?? '—'}`);
   }
@@ -546,6 +549,9 @@ function picksNote(state: GameState): HTMLElement {
   }
   if (state.picks.doctor) {
     lines.push(`Доктор → ${state.players.find((p) => p.id === state.picks.doctor)?.name ?? '—'}`);
+  }
+  if (state.picks.lawyer) {
+    lines.push(`Адвокат → ${state.players.find((p) => p.id === state.picks.lawyer)?.name ?? '—'}`);
   }
   if (state.picks.sheriff) {
     lines.push(`Комиссар проверяет → ${state.players.find((p) => p.id === state.picks.sheriff)?.name ?? '—'}`);
@@ -629,6 +635,16 @@ function nightSummary(state: GameState): string {
   const name = (id: string | null) => state.players.find((p) => p.id === id)?.name ?? '—';
   if (state.outcome?.blockedId) parts.push(`Путана блокировала: ${name(state.outcome.blockedId)}.`);
   if (state.outcome?.savedId) parts.push(`Доктор спас: ${name(state.outcome.savedId)}.`);
+  if (state.outcome?.bodyguardTarget) {
+    parts.push(
+      state.outcome.bodyguardSavedId
+        ? `Телохранитель спас: ${name(state.outcome.bodyguardSavedId)}.`
+        : `Телохранитель охранял: ${name(state.outcome.bodyguardTarget)}.`,
+    );
+  }
+  if (state.outcome?.lawyerTarget) {
+    parts.push(`Адвокат защитил от казни: ${name(state.outcome.lawyerTarget)}.`);
+  }
   if (state.outcome?.donCheck) {
     parts.push(
       `Дон проверил: ${name(state.outcome.donCheck.targetId)} — ${
@@ -859,8 +875,10 @@ function liveCounts(state: GameState): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const p of alivePlayers(state)) counts[p.id] = 0;
   for (const [voterId, target] of Object.entries(state.votes)) {
-    if (!state.players.find((p) => p.id === voterId)?.alive) continue;
-    if (target !== 'skip' && counts[target] !== undefined) counts[target] += 1;
+    const voter = state.players.find((p) => p.id === voterId);
+    if (!voter?.alive) continue;
+    const weight = voter.role === 'mayor' ? 2 : 1;
+    if (target !== 'skip' && counts[target] !== undefined) counts[target] += weight;
   }
   return counts;
 }
@@ -868,6 +886,7 @@ function liveCounts(state: GameState): Record<string, number> {
 function verdictPanel(app: App, state: GameState): HTMLElement {
   const result = state.voteResult;
   const target = state.players.find((p) => p.id === result?.lynchedId) ?? null;
+  const saved = state.players.find((p) => p.id === result?.savedByLawyer) ?? null;
   return h(
     'section',
     { class: 'phase' },
@@ -875,11 +894,13 @@ function verdictPanel(app: App, state: GameState): HTMLElement {
       'Приговор',
       state.verdictApplied
         ? 'Приговор оглашён'
-        : result?.tie
-          ? 'Голоса разделились'
-          : target
-            ? `Казнить: ${target.name}`
-            : 'Никого не казнить',
+        : saved
+          ? `Адвокат спас: ${saved.name}`
+          : result?.tie
+            ? 'Голоса разделились'
+            : target
+              ? `Казнить: ${target.name}`
+              : 'Никого не казнить',
       state.verdictApplied
         ? 'Событие записано в протокол. Можно начинать следующую ночь.'
         : 'Проверьте подсчёт и объявите решение города. Ведущий может помиловать игрока.',
@@ -981,20 +1002,28 @@ function verdictPanel(app: App, state: GameState): HTMLElement {
 function endedPanel(app: App, state: GameState): HTMLElement {
   const team = state.winner;
   const title =
-    team === 'city' ? 'Город выстоял' : team === 'mafia' ? 'Мафия взяла город' : 'Маньяк остался один';
+    team === 'city'
+      ? 'Город выстоял'
+      : team === 'mafia'
+        ? 'Мафия взяла город'
+        : team === 'jester'
+          ? 'Шут добился своего'
+          : 'Маньяк остался один';
   const lead =
     team === 'city'
       ? 'Все мафиози и маньяк устранены. Дело закрыто, улицы снова принадлежат городу.'
       : team === 'mafia'
         ? 'Чёрная семья сравнялась силами с городом. Сопротивляться больше некому.'
-        : 'Одиночка дождался своего часа и остался один против одного.';
+        : team === 'jester'
+          ? 'Город казнил шута — а он только этого и ждал. Партия окончена его победой.'
+          : 'Одиночка дождался своего часа и остался один против одного.';
   return h(
     'section',
     { class: `phase phase--ended phase--ended-${team ?? 'city'}` },
     h('span', { class: 'end-kicker', text: 'Партия окончена' }),
     h('h1', { class: 'end-title', text: title }),
     h('p', { class: 'end-lead', text: lead }),
-    stamp(teamName(team ?? 'city').toUpperCase(), team === 'city' ? 'green' : team === 'mafia' ? 'red' : 'brass', 'stamp--big'),
+    stamp(teamName(team ?? 'city').toUpperCase(), team === 'city' ? 'green' : team === 'mafia' ? 'red' : team === 'maniac' ? 'brass' : 'brass', 'stamp--big'),
     h(
       'div',
       { class: 'end-grid' },
@@ -1103,7 +1132,7 @@ function adminTools(app: App, state: GameState): HTMLElement {
   );
 }
 
-function playerModal(app: App, state: GameState): HTMLElement {
+export function playerModal(app: App, state: GameState): HTMLElement {
   const player = state.players.find((p) => p.id === app.playerModalId);
   if (!player) return h('div');
   const checks = state.checks.filter((c) => c.actorId === player.id);

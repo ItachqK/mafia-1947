@@ -18,13 +18,21 @@ export function lobbyView(app: App): HTMLElement {
   const total = state.players.length;
   const online = state.mode === 'online';
   const error = validateSetup(state);
-  const specials = counts.sheriff + counts.doctor + counts.harlot + counts.maniac;
+  const specials =
+    counts.sheriff +
+    counts.doctor +
+    counts.harlot +
+    counts.maniac +
+    counts.lawyer +
+    counts.bodyguard +
+    counts.mayor +
+    counts.jester;
   const mafia = counts.mafia + counts.don;
   const canStart = !error && total >= 5 && (!online || app.status === 'online');
 
   return h(
     'div',
-    { class: 'shell' },
+    { class: 'shell lobby-screen' },
     topbar(app, {
       code: online ? state.code : null,
       onLeave: () => app.leave(),
@@ -92,6 +100,21 @@ function invitePanel(app: App): HTMLElement {
             ? 'восстанавливаем связь'
             : 'нет связи с сетью',
     ),
+    app.hostPin
+      ? h(
+          'button',
+          {
+            class: 'host-pin-chip',
+            type: 'button',
+            title: 'Скопировать код ведущего',
+            onclick: () => app.copyHostPin(),
+          },
+          icon('lock', 13),
+          h('span', { text: 'код ведущего' }),
+          h('b', { text: app.hostPin }),
+          icon('copy', 12),
+        )
+      : null,
     h(
       'div',
       { class: 'qr-box' },
@@ -359,12 +382,16 @@ function setupPanel(
       ),
       h(
         'div',
-        { class: 'switch-list' },
+        { class: 'switch-list switch-list--roles' },
         switchRow('Дон', 'глава семьи, решает выстрел', 'don', state.setup, counts.mafia > 0 || state.setup.don, app),
         switchRow('Комиссар', 'ночная проверка на мафию', 'sheriff', state.setup, true, app),
         switchRow('Доктор', 'лечит от выстрела', 'doctor', state.setup, true, app),
         switchRow('Путана', 'блокирует чужой ход', 'harlot', state.setup, true, app),
         switchRow('Маньяк', 'играет сам за себя', 'maniac', state.setup, true, app),
+        switchRow('Адвокат', 'отменяет одну казнь', 'lawyer', state.setup, true, app),
+        switchRow('Телохранитель', 'умирает вместо цели', 'bodyguard', state.setup, true, app),
+        switchRow('Мэр', 'голос считается за два', 'mayor', state.setup, true, app),
+        switchRow('Шут', 'побеждает через казнь', 'jester', state.setup, true, app),
       ),
     ),
     h(
@@ -478,7 +505,7 @@ function setupPanel(
 function switchRow(
   name: string,
   hint: string,
-  key: 'don' | 'sheriff' | 'doctor' | 'harlot' | 'maniac',
+  key: 'don' | 'sheriff' | 'doctor' | 'harlot' | 'maniac' | 'lawyer' | 'bodyguard' | 'mayor' | 'jester',
   setup: Setup,
   enabled: boolean,
   app: App,

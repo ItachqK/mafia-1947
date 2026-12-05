@@ -41,9 +41,11 @@ function uid(prefix: string): string {
 export function emptyPicks(): NightPicks {
   return {
     harlot: null,
+    bodyguard: null,
     mafia: null,
     donCheck: null,
     doctor: null,
+    lawyer: null,
     sheriff: null,
     maniac: null,
   };
@@ -51,18 +53,73 @@ export function emptyPicks(): NightPicks {
 
 export function presetFor(count: number): Setup {
   if (count <= 5) {
-    return { mafia: 1, don: true, sheriff: true, doctor: true, harlot: false, maniac: false };
+    return {
+      mafia: 1,
+      don: true,
+      sheriff: true,
+      doctor: true,
+      harlot: false,
+      maniac: false,
+      lawyer: false,
+      bodyguard: false,
+      mayor: false,
+      jester: false,
+    };
   }
   if (count <= 7) {
-    return { mafia: 2, don: true, sheriff: true, doctor: true, harlot: false, maniac: false };
+    return {
+      mafia: 2,
+      don: true,
+      sheriff: true,
+      doctor: true,
+      harlot: false,
+      maniac: false,
+      lawyer: false,
+      bodyguard: false,
+      mayor: false,
+      jester: false,
+    };
   }
   if (count <= 10) {
-    return { mafia: 3, don: true, sheriff: true, doctor: true, harlot: true, maniac: false };
+    return {
+      mafia: 3,
+      don: true,
+      sheriff: true,
+      doctor: true,
+      harlot: true,
+      maniac: false,
+      lawyer: false,
+      bodyguard: false,
+      mayor: false,
+      jester: false,
+    };
   }
   if (count <= 12) {
-    return { mafia: 4, don: true, sheriff: true, doctor: true, harlot: true, maniac: false };
+    return {
+      mafia: 4,
+      don: true,
+      sheriff: true,
+      doctor: true,
+      harlot: true,
+      maniac: false,
+      lawyer: false,
+      bodyguard: false,
+      mayor: false,
+      jester: false,
+    };
   }
-  return { mafia: 5, don: true, sheriff: true, doctor: true, harlot: true, maniac: true };
+  return {
+    mafia: 5,
+    don: true,
+    sheriff: true,
+    doctor: true,
+    harlot: true,
+    maniac: true,
+    lawyer: false,
+    bodyguard: false,
+    mayor: false,
+    jester: false,
+  };
 }
 
 export function createState(mode: Mode, code: string | null, hostName = 'Ведущий'): GameState {
@@ -94,6 +151,8 @@ export function createState(mode: Mode, code: string | null, hostName = 'Вед�
     timer: null,
     lastDoctorTarget: null,
     lastDoctorNight: 0,
+    lawyerUsed: false,
+    lawyerShield: null,
     startedAt: null,
   };
   addLog(
@@ -193,7 +252,11 @@ export function roleCounts(state: GameState): Record<RoleId, number> {
     (state.setup.sheriff ? 1 : 0) +
     (state.setup.doctor ? 1 : 0) +
     (state.setup.harlot ? 1 : 0) +
-    (state.setup.maniac ? 1 : 0);
+    (state.setup.maniac ? 1 : 0) +
+    (state.setup.lawyer ? 1 : 0) +
+    (state.setup.bodyguard ? 1 : 0) +
+    (state.setup.mayor ? 1 : 0) +
+    (state.setup.jester ? 1 : 0);
   const citizens = Math.max(0, total - state.setup.mafia - specials);
   return {
     citizen: citizens,
@@ -203,6 +266,10 @@ export function roleCounts(state: GameState): Record<RoleId, number> {
     doctor: state.setup.doctor ? 1 : 0,
     harlot: state.setup.harlot ? 1 : 0,
     maniac: state.setup.maniac ? 1 : 0,
+    lawyer: state.setup.lawyer ? 1 : 0,
+    bodyguard: state.setup.bodyguard ? 1 : 0,
+    mayor: state.setup.mayor ? 1 : 0,
+    jester: state.setup.jester ? 1 : 0,
   };
 }
 
@@ -234,7 +301,18 @@ export function applyPreset(state: GameState, count: number): void {
 export function assignRoles(state: GameState): void {
   const counts = roleCounts(state);
   const bag: RoleId[] = [];
-  for (const role of ['don', 'mafia', 'sheriff', 'doctor', 'harlot', 'maniac'] as RoleId[]) {
+  for (const role of [
+    'don',
+    'mafia',
+    'sheriff',
+    'doctor',
+    'harlot',
+    'maniac',
+    'lawyer',
+    'bodyguard',
+    'mayor',
+    'jester',
+  ] as RoleId[]) {
     const n = counts[role] ?? 0;
     for (let i = 0; i < n; i += 1) bag.push(role);
   }
@@ -267,14 +345,15 @@ export function assignRoles(state: GameState): void {
   state.lastLynch = null;
   state.lastDoctorTarget = null;
   state.lastDoctorNight = 0;
+  state.lawyerUsed = false;
+  state.lawyerShield = null;
   state.dealIndex = 0;
   addLog(state, `Партия началась. За столом ${state.players.length}.`, false, 'system');
-  addLog(
-    state,
-    `Расклад: ${counts.mafia + counts.don} мафия, ${counts.sheriff} комиссар, ${counts.doctor} доктор, ${counts.harlot} путана, ${counts.maniac} маньяк, ${counts.citizen} мирных.`,
-    true,
-    'system',
-  );
+  const composition = (Object.entries(counts) as [RoleId, number][])
+    .filter(([, n]) => n > 0)
+    .map(([role, n]) => `${n} ${roleName(role).toLowerCase()}`)
+    .join(', ');
+  addLog(state, `Расклад: ${composition}.`, true, 'system');
   if (state.mode === 'local') {
     state.phase = 'deal';
     addLog(state, 'Роли розданы. Передавайте устройство по очереди.', true, 'system');
@@ -296,6 +375,7 @@ export function startNight(state: GameState): void {
   state.verdictApplied = false;
   state.lastNightDeaths = [];
   state.lastLynch = null;
+  state.lawyerShield = null;
   state.timer = null;
   addLog(state, `Ночь ${state.night}. Город засыпает.`, false, 'night');
   state.nightStep = firstStep(state);
@@ -308,9 +388,11 @@ function hasAliveRole(state: GameState, role: RoleId): boolean {
 export function nightSteps(state: GameState): NightStepKey[] {
   const steps: NightStepKey[] = [];
   if (hasAliveRole(state, 'harlot')) steps.push('harlot');
+  if (hasAliveRole(state, 'bodyguard')) steps.push('bodyguard');
   if (hasAliveRole(state, 'mafia') || hasAliveRole(state, 'don')) steps.push('mafia');
   if (hasAliveRole(state, 'don')) steps.push('donCheck');
   if (hasAliveRole(state, 'doctor')) steps.push('doctor');
+  if (hasAliveRole(state, 'lawyer') && !state.lawyerUsed) steps.push('lawyer');
   if (hasAliveRole(state, 'sheriff')) steps.push('sheriff');
   if (hasAliveRole(state, 'maniac')) steps.push('maniac');
   return steps;
@@ -347,6 +429,8 @@ export function targetsForStep(state: GameState, key: NightStepKey): Player[] {
     case 'mafia':
       return alive.filter((p) => !isMafiaRole(p.role));
     case 'harlot':
+    case 'bodyguard':
+    case 'lawyer':
     case 'sheriff':
     case 'maniac':
       return alive.filter((p) => p.id !== actor.id);
@@ -388,9 +472,13 @@ export function setPick(state: GameState, targetId: string): boolean {
           ? 'Доктор выбрал цель'
           : key === 'maniac'
             ? 'Маньяк выбрал цель'
-            : key === 'sheriff'
-              ? 'Комиссар проверяет'
-              : 'Дон проверяет';
+            : key === 'bodyguard'
+              ? 'Телохранитель охраняет'
+              : key === 'lawyer'
+                ? 'Адвокат защищает'
+                : key === 'sheriff'
+                  ? 'Комиссар проверяет'
+                  : 'Дон проверяет';
   addLog(state, `${verb}: ${target.name}.`, true, 'night');
 
   if (key === 'sheriff' || key === 'donCheck') {
@@ -445,7 +533,7 @@ export function advanceNight(state: GameState): void {
 function killPlayer(state: GameState, player: Player, cause: string): void {
   player.alive = false;
   player.deathCause = cause;
-  if (cause === 'mafia' || cause === 'maniac') {
+  if (cause === 'mafia' || cause === 'maniac' || cause === 'bodyguard') {
     player.deathNight = state.night;
   } else {
     player.deathDay = state.day;
@@ -461,11 +549,19 @@ function resolveNight(state: GameState): void {
   const mafiaActor = actorForStep(state, 'mafia');
   const doctorActor = actorForStep(state, 'doctor');
   const maniacActor = actorForStep(state, 'maniac');
+  const bodyguardActor = actorForStep(state, 'bodyguard');
+  const lawyerActor = actorForStep(state, 'lawyer');
 
   const savedId =
     state.picks.doctor && doctorActor && !isBlocked(doctorActor) ? state.picks.doctor : null;
+  const bodyguardTarget =
+    state.picks.bodyguard && bodyguardActor && !isBlocked(bodyguardActor)
+      ? state.picks.bodyguard
+      : null;
+  const lawyerTarget =
+    state.picks.lawyer && lawyerActor && !isBlocked(lawyerActor) ? state.picks.lawyer : null;
 
-  const deaths = new Map<string, 'mafia' | 'maniac'>();
+  const deaths = new Map<string, 'mafia' | 'maniac' | 'bodyguard'>();
   if (state.picks.mafia && mafiaActor && !isBlocked(mafiaActor)) {
     deaths.set(state.picks.mafia, 'mafia');
   }
@@ -473,6 +569,34 @@ function resolveNight(state: GameState): void {
     deaths.set(state.picks.maniac, 'maniac');
   }
   if (savedId) deaths.delete(savedId);
+
+  let bodyguardSavedId: string | null = null;
+  if (bodyguardTarget && bodyguardActor) {
+    addLog(state, `Телохранитель охранял: ${playerName(state, bodyguardTarget)}.`, true, 'night');
+    if (deaths.has(bodyguardTarget) && bodyguardTarget !== savedId) {
+      deaths.delete(bodyguardTarget);
+      bodyguardSavedId = bodyguardTarget;
+      if (bodyguardActor.alive) {
+        deaths.set(bodyguardActor.id, 'bodyguard');
+        addLog(
+          state,
+          `Телохранитель ${bodyguardActor.name} погиб, защищая ${playerName(state, bodyguardTarget)}.`,
+          true,
+          'night',
+        );
+      }
+    }
+  }
+  if (lawyerTarget) {
+    state.lawyerShield = lawyerTarget;
+    state.lawyerUsed = true;
+    addLog(
+      state,
+      `Адвокат защитил от казни: ${playerName(state, lawyerTarget)}.`,
+      true,
+      'night',
+    );
+  }
 
   const outcome: NightOutcome = {
     blockedId,
@@ -502,6 +626,9 @@ function resolveNight(state: GameState): void {
             )?.result ?? 'clean',
         }
       : null,
+    bodyguardTarget,
+    bodyguardSavedId,
+    lawyerTarget,
   };
   state.outcome = outcome;
 
@@ -614,7 +741,8 @@ export function voteCounts(state: GameState): Record<string, number> {
   for (const [voterId, target] of Object.entries(state.votes)) {
     const voter = findPlayer(state, voterId);
     if (!voter?.alive) continue;
-    if (target !== 'skip' && counts[target] !== undefined) counts[target] += 1;
+    const weight = voter.role === 'mayor' ? 2 : 1;
+    if (target !== 'skip' && counts[target] !== undefined) counts[target] += weight;
   }
   return counts;
 }
@@ -631,14 +759,22 @@ export function closeVote(state: GameState): void {
   const leaders = Object.entries(counts)
     .filter(([, n]) => n === max && max > 0)
     .map(([id]) => id);
-  const tie = leaders.length > 1;
-  const lynchedId = leaders.length === 1 ? leaders[0] : null;
+  let tie = leaders.length > 1;
+  let lynchedId = leaders.length === 1 ? leaders[0] : null;
+  let savedByLawyer: string | null = null;
+  if (lynchedId && state.lawyerShield === lynchedId) {
+    savedByLawyer = lynchedId;
+    lynchedId = null;
+    tie = false;
+  }
+  state.lawyerShield = null;
   const result: VoteResult = {
     counts,
     lynchedId,
     tie,
     abstained,
     voters: { ...state.votes },
+    savedByLawyer,
   };
   state.voteResult = result;
   state.voteClosed = true;
@@ -646,11 +782,13 @@ export function closeVote(state: GameState): void {
   state.timer = null;
   addLog(
     state,
-    tie
-      ? 'Голоса разделились. Никто не набрал большинства.'
-      : lynchedId
-        ? `Город вынес приговор: ${playerName(state, lynchedId)}.`
-        : 'Ни один голос не был отдан.',
+    savedByLawyer
+      ? `Вмешательство адвоката: казнь ${playerName(state, savedByLawyer)} отменена.`
+      : tie
+        ? 'Голоса разделились. Никто не набрал большинства.'
+        : lynchedId
+          ? `Город вынес приговор: ${playerName(state, lynchedId)}.`
+          : 'Ни один голос не был отдан.',
     false,
     'vote',
   );
@@ -681,6 +819,11 @@ export function applyVerdict(state: GameState, pardon = false): void {
       false,
       'death',
     );
+    if (target.role === 'jester') {
+      state.verdictApplied = true;
+      finishGame(state, 'jester');
+      return;
+    }
   } else if (target && pardon) {
     addLog(state, `Ведущий помиловал ${target.name}. Никого не казнили.`, false, 'vote');
   } else {
@@ -700,7 +843,9 @@ export function evaluateWinner(state: GameState): Team | null {
   const alive = alivePlayers(state);
   const mafia = alive.filter((p) => isMafiaRole(p.role)).length;
   const maniac = alive.filter((p) => p.role === 'maniac').length;
+  const jester = alive.filter((p) => p.role === 'jester').length;
   if (alive.length === 0) return 'city';
+  if (jester === 1 && alive.length === 1) return 'jester';
   if (maniac === 1 && alive.length === 2) return 'maniac';
   if (mafia === 0 && maniac === 0) return 'city';
   if (mafia > 0 && mafia >= alive.length - mafia) return 'mafia';
@@ -714,7 +859,7 @@ export function finishGame(state: GameState, team: Team): void {
   state.timer = null;
   addLog(
     state,
-    `Партия окончена. Победа ${team === 'city' ? 'города' : team === 'mafia' ? 'мафии' : 'маньяка'}.`,
+    `Партия окончена. Победа ${team === 'city' ? 'города' : team === 'mafia' ? 'мафии' : team === 'maniac' ? 'маньяка' : 'шута'}.`,
     false,
     'win',
   );
@@ -740,6 +885,8 @@ export function resetForLobby(state: GameState): void {
   state.timer = null;
   state.lastDoctorTarget = null;
   state.lastDoctorNight = 0;
+  state.lawyerUsed = false;
+  state.lawyerShield = null;
   state.startedAt = null;
   state.log = [];
   for (const p of state.players) {

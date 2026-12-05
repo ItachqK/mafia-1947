@@ -1,7 +1,8 @@
 import type { App } from '../app';
 import { ROLES } from '../game/roles';
 import type { RoleId } from '../game/types';
-import { h, icon, pluralRu, silhouette, stamp } from '../ui/dom';
+import { h, icon, pluralRu, stamp } from '../ui/dom';
+import { roleArt } from '../ui/roleArt';
 import { brand, soundButton, rulesButton } from './common';
 
 export function landingView(app: App): HTMLElement {
@@ -35,11 +36,7 @@ export function landingView(app: App): HTMLElement {
             h('span', { class: 'case-state' }, h('i', { class: 'case-dot' }), 'НЕ РАСКРЫТО'),
           ),
           h('h1', { class: 'hero-title', text: 'МАФИЯ' }),
-          h(
-            'p',
-            { class: 'hero-lead' },
-            'Городская игра на 5–15 человек. Ведущий видит все роли. Игроки получают по одной — и начинают врать.',
-          ),
+          h('p', { class: 'hero-lead' }, 'Городская игра на 5–15 человек. Ведущий видит все роли. Игроки получают карточку с артом и озвучкой — и начинают врать.'),
           app.uiError ? h('p', { class: 'form-error', role: 'alert', text: app.uiError }) : null,
           h(
             'div',
@@ -223,7 +220,7 @@ export function landingView(app: App): HTMLElement {
           step(
             '02',
             'Запечатайте роли',
-            'Мафия, дон, комиссар, доктор, путана, маньяк. Расклад настраивается под число игроков. Роли выдаются тайно, ведущий видит всю картину.',
+            'Мафия, дон, комиссар, доктор, путана, адвокат, телохранитель, мэр, маньяк и шут. Расклад настраивается под число игроков. Роли выдаются тайно, ведущий видит всю картину.',
           ),
           step(
             '03',
@@ -242,9 +239,9 @@ export function landingView(app: App): HTMLElement {
             'div',
             null,
             h('span', { class: 'kicker', text: 'Картотека' }),
-            h('h2', { class: 'section-title', text: 'Семь ролей, один стол' }),
+            h('h2', { class: 'section-title', text: 'Одиннадцать ролей, один стол' }),
           ),
-          h('p', { class: 'section-lead section-lead--narrow' }, 'Состав настраивается: можно убрать путану, добавить маньяка или оставить только базовый набор.'),
+          h('p', { class: 'section-lead section-lead--narrow' }, 'Состав настраивается: можно убрать путану, добавить адвоката, телохранителя, мэра или шута. Базовый набор ведущий собирает под свой стол.'),
         ),
         h(
           'div',
@@ -360,7 +357,7 @@ function dossierCard(
       'div',
       { class: 'hd-photo' },
       h('span', { class: 'hd-lines' }),
-      silhouette(),
+      h('span', { class: 'hd-art', html: roleArt(roleId) }),
       h('span', { class: 'hd-stamp' }, stamp(mark)),
     ),
     h(

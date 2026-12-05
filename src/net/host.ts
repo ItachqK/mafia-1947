@@ -19,6 +19,9 @@ export type HostEvents = {
   ) => { viewerId: string; spectator: boolean; state: ClientView } | null;
   onAction: (viewerId: string, targetId: string, action: 'target' | 'vote') => void;
   onDrop: (viewerId: string) => void;
+  onVoice: (viewerId: string, on: boolean) => void;
+  onStream: (stream: MediaStream, peerId: string) => void;
+  onStreamEnd: (peerId: string) => void;
   onStatus: (status: 'connecting' | 'online' | 'reconnecting' | 'error', detail?: string) => void;
   resend: (viewerId: string, spectator: boolean) => ClientView | null;
 };
@@ -48,6 +51,7 @@ export class HostNet {
     action.onMessage((data, context) => this.handleData(data, context.peerId));
 
     room.onPeerLeave((context) => {
+      this.events.onStreamEnd(context.peerId);
       const mapping = this.peers.get(context.peerId);
       this.peers.delete(context.peerId);
       if (!mapping) return;
@@ -55,6 +59,10 @@ export class HostNet {
         (entry) => entry.viewerId === mapping.viewerId,
       );
       if (!stillConnected) this.events.onDrop(mapping.viewerId);
+    });
+
+    room.onPeerStream((stream, context) => {
+      this.events.onStream(stream, context.peerId);
     });
 
     room.onError(() => {
@@ -132,6 +140,26 @@ export class HostNet {
       const mapping = this.peers.get(peerId);
       if (!mapping || mapping.spectator) return;
       this.events.onAction(mapping.viewerId, data.targetId, data.action);
+      return;
+    }
+    if (data.type === 'voice') {
+      const mapping = this.peers.get(peerId);
+      if (!mapping || mapping.spectator) return;
+      this.events.onVoice(mapping.viewerId, data.on);
+    }
+  }
+
+  async addMicStream(stream: MediaStream): Promise<void> {
+    if (!this.room || !this.ready) throw new Error('Комната ещё не готова к голосу.');
+    await this.room.addStream(stream);
+  }
+
+  removeMicStream(stream: MediaStream): void {
+    if (!this.room) return;
+    try {
+      this.room.removeStream(stream);
+    } catch {
+      /* ignore */
     }
   }
 

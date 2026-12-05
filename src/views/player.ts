@@ -126,50 +126,62 @@ export function playerView(app: App): HTMLElement {
         : null,
       h('p', { class: 'player-foot' }, 'Не передавайте телефон соседу. Ведущий видит все роли, вы — только свою.'),
     ),
-    app.roleIntroOpen && view.self && view.self.role
-      ? h(
-          'div',
-          { class: 'overlay overlay--role' },
-          roleCardContent({
-            name: view.self.name,
-            role: view.self.role,
-            kicker: 'Ваша роль в этой партии',
-            buttonLabel: 'Запомнить роль',
-            note: 'Закройте карту, когда запомните. Соседи не должны видеть экран.',
-            checks: view.self.checks,
-            teammates: view.self.teammates,
-            playerNames: namesMap(view),
-            seat: view.players.findIndex((p) => p.id === view.self?.id) + 1,
-            onClose: () => app.closeRoleIntro(),
-          }),
-        )
-      : null,
-    app.roleModalOpen && view.self
-      ? h(
-          'div',
-          {
-            class: 'overlay overlay--role',
-            onclick: (event: Event) => {
-              if (event.target === event.currentTarget) app.closeRoleModal();
-            },
-          },
-          roleCardContent({
-            name: view.self.name,
-            role: view.self.role,
-            kicker: 'Ваша карта',
-            buttonLabel: 'Скрыть',
-            checks: view.self.checks,
-            teammates: view.self.teammates,
-            playerNames: namesMap(view),
-            seat: view.players.findIndex((p) => p.id === view.self?.id) + 1,
-            onClose: () => app.closeRoleModal(),
-          }),
-        )
-      : null,
+    ...playerOverlays(app),
   );
 }
 
-function GamePlayerView({ view, app }: { view: ClientView; app: App }): HTMLElement {
+export function playerOverlays(app: App): HTMLElement[] {
+  const view = app.view;
+  if (!view) return [];
+  const overlays: HTMLElement[] = [];
+  if (app.roleIntroOpen && view.self && view.self.role) {
+    overlays.push(
+      h(
+        'div',
+        { class: 'overlay overlay--role' },
+        roleCardContent({
+          name: view.self.name,
+          role: view.self.role,
+          kicker: 'Ваша роль в этой партии',
+          buttonLabel: 'Запомнить роль',
+          note: 'Закройте карту, когда запомните. Соседи не должны видеть экран; если рядом кто-то есть, наденьте наушники или нажмите «Стоп».',
+          checks: view.self.checks,
+          teammates: view.self.teammates,
+          playerNames: namesMap(view),
+          seat: view.players.findIndex((p) => p.id === view.self?.id) + 1,
+          onClose: () => app.closeRoleIntro(),
+        }),
+      ),
+    );
+  }
+  if (app.roleModalOpen && view.self) {
+    overlays.push(
+      h(
+        'div',
+        {
+          class: 'overlay overlay--role',
+          onclick: (event: Event) => {
+            if (event.target === event.currentTarget) app.closeRoleModal();
+          },
+        },
+        roleCardContent({
+          name: view.self.name,
+          role: view.self.role,
+          kicker: 'Ваша карта',
+          buttonLabel: 'Скрыть',
+          checks: view.self.checks,
+          teammates: view.self.teammates,
+          playerNames: namesMap(view),
+          seat: view.players.findIndex((p) => p.id === view.self?.id) + 1,
+          onClose: () => app.closeRoleModal(),
+        }),
+      ),
+    );
+  }
+  return overlays;
+}
+
+export function GamePlayerView({ view, app }: { view: ClientView; app: App }): HTMLElement {
   const self = view.self;
   if (!self) return h('div');
   const role = ROLES[self.role];
@@ -555,6 +567,9 @@ function voteView(view: ClientView, app: App): HTMLElement {
 function verdictView(view: ClientView): HTMLElement {
   const result = view.vote.result;
   const target = view.players.find((p) => p.id === result?.lynchedId);
+  const saved = result?.savedByLawyer
+    ? view.players.find((p) => p.id === result.savedByLawyer)
+    : null;
   return h(
     'div',
     { class: 'phase-view' },
@@ -565,16 +580,20 @@ function verdictView(view: ClientView): HTMLElement {
       h('h1', {
         class: 'phase-banner-title',
         text: view.verdictApplied
-          ? result?.tie
-            ? 'Никого не казнили'
-            : target
-              ? `${target.name} казнён`
-              : 'Никого не казнили'
-          : result?.tie
-            ? 'Голоса разделились'
-            : target
-              ? `Город решил: ${target.name}`
-              : 'Никого не выбрали',
+          ? saved
+            ? 'Казнь отменена'
+            : result?.tie
+              ? 'Никого не казнили'
+              : target
+                ? `${target.name} казнён`
+                : 'Никого не казнили'
+          : saved
+            ? `Адвокат спас: ${saved.name}`
+            : result?.tie
+              ? 'Голоса разделились'
+              : target
+                ? `Город решил: ${target.name}`
+                : 'Никого не выбрали',
       }),
       h('p', {
         class: 'phase-banner-lead',
@@ -668,12 +687,14 @@ function endedView(view: ClientView): HTMLElement {
 function winnerTitle(team: Team): string {
   if (team === 'mafia') return 'Победа мафии';
   if (team === 'maniac') return 'Победа маньяка';
+  if (team === 'jester') return 'Победа шута';
   return 'Победа города';
 }
 
 function endLead(team: Team): string {
   if (team === 'mafia') return 'Чёрная семья переиграла город. Роли вскрыты — посмотрите, кто кого вёл.';
   if (team === 'maniac') return 'Одиночка дождался своего часа. Город и мафия не договорились.';
+  if (team === 'jester') return 'Город казнил шута — а он только этого и ждал. Смех в зале, дело закрыто.';
   return 'Мафия и маньяк устранены. Город выстоял.';
 }
 
@@ -697,7 +718,7 @@ function waitingRoom(view: ClientView, self: ClientView['self']): HTMLElement {
   );
 }
 
-function SpectatorView({ view }: { view: ClientView }): HTMLElement {
+export function SpectatorView({ view }: { view: ClientView }): HTMLElement {
   return h(
     'div',
     { class: 'spectator' },

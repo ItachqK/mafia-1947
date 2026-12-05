@@ -9,7 +9,9 @@ const names = [
   'pencil', 'lock', 'key', 'alert-triangle', 'info', 'book-open', 'log-out',
   'circle-dot', 'user', 'shield-check', 'stethoscope', 'search', 'menu',
   'external-link', 'clipboard-list', 'sliders-horizontal', 'rotate-cw', 'door-open',
-  'hand', 'hourglass', 'swords', 'flag', 'trophy', 'type', 'scan-eye',
+  'hand', 'hourglass', 'swords', 'flag', 'trophy', 'type', 'scan-eye', 'scale', 'landmark',
+  'drama', 'briefcase', 'bell', 'badge-check', 'user-check', 'shield-half', 'theater', 'mic',
+  'mic-off', 'volume-1', 'radio', 'timer', 'chevrons-left', 'chevrons-right', 'circle-user',
 ];
 
 const entries = [];

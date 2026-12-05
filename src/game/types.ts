@@ -5,9 +5,13 @@ export type RoleId =
   | 'sheriff'
   | 'doctor'
   | 'harlot'
-  | 'maniac';
+  | 'maniac'
+  | 'lawyer'
+  | 'bodyguard'
+  | 'mayor'
+  | 'jester';
 
-export type Team = 'city' | 'mafia' | 'maniac';
+export type Team = 'city' | 'mafia' | 'maniac' | 'jester';
 export type Mode = 'local' | 'online';
 
 export type Phase =
@@ -22,9 +26,11 @@ export type Phase =
 
 export type NightStepKey =
   | 'harlot'
+  | 'bodyguard'
   | 'mafia'
   | 'donCheck'
   | 'doctor'
+  | 'lawyer'
   | 'sheriff'
   | 'maniac';
 
@@ -39,6 +45,7 @@ export interface RoleDef {
   teamLabel: string;
   tagline: string;
   description: string;
+  voice: string;
   icon: string;
   unique: boolean;
 }
@@ -66,9 +73,11 @@ export interface CheckRecord {
 
 export interface NightPicks {
   harlot: string | null;
+  bodyguard: string | null;
   mafia: string | null;
   donCheck: string | null;
   doctor: string | null;
+  lawyer: string | null;
   sheriff: string | null;
   maniac: string | null;
 }
@@ -76,9 +85,12 @@ export interface NightPicks {
 export interface NightOutcome {
   blockedId: string | null;
   savedId: string | null;
-  deaths: { id: string; cause: 'mafia' | 'maniac' }[];
+  deaths: { id: string; cause: 'mafia' | 'maniac' | 'bodyguard' }[];
   donCheck: { targetId: string; result: CheckRecord['result'] } | null;
   sheriffCheck: { targetId: string; result: CheckRecord['result'] } | null;
+  bodyguardTarget: string | null;
+  bodyguardSavedId: string | null;
+  lawyerTarget: string | null;
 }
 
 export interface VoteResult {
@@ -87,6 +99,7 @@ export interface VoteResult {
   tie: boolean;
   abstained: number;
   voters: Record<string, VoteTarget>;
+  savedByLawyer?: string | null;
 }
 
 export interface LogEntry {
@@ -112,6 +125,10 @@ export interface Setup {
   doctor: boolean;
   harlot: boolean;
   maniac: boolean;
+  lawyer: boolean;
+  bodyguard: boolean;
+  mayor: boolean;
+  jester: boolean;
 }
 
 export interface Settings {
@@ -148,6 +165,8 @@ export interface GameState {
   timer: TimerState | null;
   lastDoctorTarget: string | null;
   lastDoctorNight: number;
+  lawyerUsed: boolean;
+  lawyerShield: string | null;
   startedAt: number | null;
 }
 
@@ -220,5 +239,6 @@ export type PeerMessage =
   | { type: 'state'; state: ClientView }
   | { type: 'action'; action: 'target'; targetId: string }
   | { type: 'action'; action: 'vote'; targetId: VoteTarget }
+  | { type: 'voice'; on: boolean }
   | { type: 'error'; message: string }
   | { type: 'kicked' };
