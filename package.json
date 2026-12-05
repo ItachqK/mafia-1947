@@ -1,0 +1,42 @@
+{
+  "name": "mafia-1947",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Мафия 1947 — городская игра с ведущим, онлайн-комнатами и протоколом партии",
+  "homepage": "https://itachqk.github.io/mafia-1947/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ItachqK/mafia-1947.git"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "check": "tsc --noEmit",
+    "deploy": "npm run build && gh-pages -d dist -b gh-pages --dotfiles"
+  },
+  "keywords": [
+    "mafia",
+    "game",
+    "party",
+    "webrtc",
+    "trystero",
+    "nostr"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "trystero": "^0.27.0"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6",
+    "gh-pages": "^6.3.0",
+    "lucide-static": "^1.88.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}
