@@ -770,7 +770,7 @@ export function adminSetAlive(state: GameState, playerId: string, alive: boolean
     addLog(state, `Ведущий вывел ${player.name} из игры.`, false, 'system');
   }
   const winner = evaluateWinner(state);
-  if (winner && state.phase !== 'ended') finishGame(state, winner);
+  if (winner) finishGame(state, winner);
   return true;
 }
 
