@@ -3,6 +3,7 @@ import type {
   ClientView,
   GameState,
   Player,
+  TimerState,
 } from '../game/types';
 import {
   currentActor,
@@ -45,65 +46,9 @@ type SeatContext = {
   selfId?: string;
 };
 
-function splitSeats<T>(items: T[]): { top: T[]; left: T[]; right: T[]; bottom: T[] } {
-  const n = items.length;
-  if (n <= 4) {
-    const top = Math.ceil(n / 2);
-    return { top: items.slice(0, top), left: [], right: [], bottom: items.slice(top) };
-  }
-  if (n === 5) {
-    return {
-      top: items.slice(0, 2),
-      left: items.slice(2, 3),
-      right: items.slice(3, 4),
-      bottom: items.slice(4),
-    };
-  }
-  if (n === 6) {
-    return {
-      top: items.slice(0, 2),
-      left: items.slice(2, 3),
-      right: items.slice(3, 4),
-      bottom: items.slice(4),
-    };
-  }
-  if (n === 7) {
-    return {
-      top: items.slice(0, 3),
-      left: items.slice(3, 4),
-      right: items.slice(4, 5),
-      bottom: items.slice(5),
-    };
-  }
-  if (n <= 10) {
-    const top = 3;
-    const bottom = 3;
-    const side = n - top - bottom;
-    const left = Math.ceil(side / 2);
-    return {
-      top: items.slice(0, top),
-      left: items.slice(top, top + left),
-      right: items.slice(top + left, top + side),
-      bottom: items.slice(top + side),
-    };
-  }
-  const top = 4;
-  const bottom = 4;
-  const side = n - top - bottom;
-  const left = Math.ceil(side / 2);
-  return {
-    top: items.slice(0, top),
-    left: items.slice(top, top + left),
-    right: items.slice(top + left, top + side),
-    bottom: items.slice(top + side),
-  };
-}
+const ICON_CROWN = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 18h20M4 18l2-9 4 3 2-6 2 6 4-3 2 9"/></svg>`;
 
-function seatCard(
-  player: SeatPlayer,
-  index: number,
-  ctx: SeatContext,
-): HTMLElement {
+function seatCard(player: SeatPlayer, index: number, ctx: SeatContext): HTMLElement {
   const isTarget = ctx.targets.has(player.id);
   const isSelected = ctx.selected === player.id;
   const isActor = ctx.actorId === player.id;
@@ -152,9 +97,7 @@ function seatCard(
         ctx.mode === 'host'
           ? `${player.name} · ${displayRole}${isTarget ? ' · выбрать целью' : ' · открыть досье'}`
           : player.name,
-      'aria-label': `${player.name}, ${displayRole}${
-        player.alive ? '' : ', выбыл'
-      }`,
+      'aria-label': `${player.name}, ${displayRole}${player.alive ? '' : ', выбыл'}`,
       onclick: onClick,
     },
     h('span', { class: 'seat-index', text: String(index + 1).padStart(2, '0') }),
@@ -166,10 +109,8 @@ function seatCard(
       'span',
       { class: 'seat-photo' },
       h('span', { class: 'seat-photo-art', html: seatFace(ctx.seats, index) }),
-      isSpeaking
-        ? h('span', { class: 'seat-mic-live' }, icon('mic', 11))
-        : null,
-      isActor ? h('span', { class: 'seat-turn' }, 'ход') : null,
+      isSpeaking ? h('span', { class: 'seat-mic-live' }, icon('mic', 11)) : null,
+      isActor ? h('span', { class: 'seat-turn' }, 'ходит') : null,
     ),
     h(
       'span',
@@ -198,61 +139,158 @@ function seatCard(
                 : 'за столом'
           : deadCause ?? 'выбыл',
       }),
-      h(
-        'span',
-        { class: `seat-vote${voteCount > 0 ? ' is-counted' : ''}`, text: String(voteCount) },
-      ),
+      h('span', { class: `seat-vote${voteCount > 0 ? ' is-counted' : ''}`, text: String(voteCount) }),
     ),
-    !player.alive ? h('span', { class: 'seat-stamp', text: deadCause ?? 'ВЫБЫЛ' }) : null,
-    isTarget && !isSelected ? h('span', { class: 'seat-target-hint', text: 'цель' }) : null,
+    !player.alive ? h('span', { class: 'seat-stamp', text: 'выбыл' }) : null,
   );
 }
 
-const ICON_CROWN = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 18h20M4 18l2-9 4 3 2-6 2 6 4-3 2 9"/></svg>`;
-
-function seatGroup(
-  players: SeatPlayer[],
-  startIndex: number,
-  ctx: SeatContext,
-): HTMLElement[] {
-  return players.map((player, offset) => seatCard(player, startIndex + offset, ctx));
+/** Место за круглым столом: процентные координаты по эллипсу. */
+function seatPos(index: number, total: number): { x: number; y: number; scale: number } {
+  const step = 360 / Math.max(total, 1);
+  const angle = (-90 + index * step) * (Math.PI / 180);
+  const x = 50 + 45.5 * Math.cos(angle);
+  const y = 50 + 41 * Math.sin(angle);
+  const scale = 0.84 + 0.16 * ((Math.sin(angle) + 1) / 2);
+  return { x, y, scale };
 }
 
-function seatLayout(players: SeatPlayer[], ctx: SeatContext): HTMLElement[] {
-  const split = splitSeats(players);
-  const top = seatGroup(split.top, 0, ctx);
-  const left = seatGroup(split.left, split.top.length, ctx);
-  const right = seatGroup(split.right, split.top.length + split.left.length, ctx);
-  const bottom = seatGroup(
-    split.bottom,
-    split.top.length + split.left.length + split.right.length,
-    ctx,
+function tableArena(players: SeatPlayer[], ctx: SeatContext, felt: HTMLElement): HTMLElement {
+  const n = players.length;
+  const around = players.map((player, index) => {
+    const card = seatCard(player, index, ctx);
+    const pos = seatPos(index, n);
+    card.style.left = `${pos.x}%`;
+    card.style.top = `${pos.y}%`;
+    card.style.setProperty('--seat-scale', String(pos.scale));
+    card.style.zIndex = String(10 + Math.round(pos.y));
+    return card;
+  });
+  return h(
+    'div',
+    { class: 'table-arena' },
+    h('div', { class: 'round-table' }, h('div', { class: 'table-felt' }, felt)),
+    ...around,
+    h('div', { class: 'table-grid' }, ...players.map((p, i) => seatCard(p, i, ctx))),
   );
-  const all = players.map((player, index) => seatCard(player, index, ctx));
+}
 
-  return [
-    h('div', { class: 'table-row table-row--top' }, ...top),
-    h(
-      'div',
-      { class: 'table-middle' },
-      h('div', { class: 'table-col table-col--left' }, ...left),
-      h('div', { class: 'table-center-slot' }),
-      h('div', { class: 'table-col table-col--right' }, ...right),
-    ),
-    h('div', { class: 'table-row table-row--bottom' }, ...bottom),
-    h('div', { class: 'table-mobile-seats' }, ...all),
-  ];
+function phaseIconName(phase: string): string {
+  if (phase === 'night') return 'moon';
+  if (phase === 'morning') return 'sun';
+  if (phase === 'day') return 'sun';
+  if (phase === 'vote') return 'gavel';
+  if (phase === 'verdict') return 'gavel';
+  if (phase === 'ended') return 'skull';
+  return 'moon';
+}
+
+function phaseName(view: ClientView | GameState): string {
+  const phase = view.phase;
+  if (phase === 'night') return `Ночь ${(view as ClientView).night ?? (view as GameState).night}`;
+  if (phase === 'morning') return `Утро ${(view as ClientView).night ?? (view as GameState).night}`;
+  if (phase === 'day') return `День ${(view as ClientView).day ?? (view as GameState).day}`;
+  if (phase === 'vote') return 'Голосование';
+  if (phase === 'verdict') return 'Приговор';
+  if (phase === 'ended') return 'Итог';
+  if (phase === 'deal') return 'Раздача';
+  return 'Стол';
+}
+
+function timerDial(timer: TimerState | null): HTMLElement {
+  if (!timer) return h('span');
+  const remaining = timer.running
+    ? Math.max(0, timer.endsAt - Date.now())
+    : Math.max(0, timer.remaining);
+  const fraction = timer.duration > 0 ? Math.max(0, Math.min(1, remaining / timer.duration)) : 0;
+  return h(
+    'span',
+    { class: 'clock-dial', style: `--p:${fraction}` },
+    h('span', {
+      class: 'clock-time',
+      text: fmtClock(remaining),
+      dataset: {
+        timer: '',
+        ends: String(timer.endsAt),
+        remaining: String(timer.remaining),
+        running: timer.running ? '1' : '0',
+      },
+    }),
+    h('span', { class: 'clock-caption', text: timer.kind === 'vote' ? 'до приговора' : 'обсуждение' }),
+  );
+}
+
+function feltHost(state: GameState): HTMLElement {
+  const step = state.nightStep;
+  const actor = currentActor(state);
+  const hint = step
+    ? 'Нажмите на игрока за столом, чтобы выбрать его целью'
+    : state.phase === 'day'
+      ? 'Город обсуждает. Когда готовы — откройте голосование.'
+      : 'Следуйте кнопкам под столом';
+  return h(
+    'div',
+    { class: 'felt-body' },
+    h('span', { class: 'felt-icon' }, icon(phaseIconName(state.phase), 30)),
+    h('b', { class: 'felt-title', text: phaseName(state) }),
+    step ? h('span', { class: 'felt-step', text: STEP_TITLES[step] }) : null,
+    actor
+      ? h(
+          'span',
+          { class: 'felt-actor' },
+          h('i', { class: 'live-dot' }),
+          `ходит: ${actor.name} (${roleName(actor.role)})`,
+        )
+      : null,
+    timerDial(state.timer),
+    h('p', { class: 'felt-hint', text: hint }),
+  );
+}
+
+const STEP_TITLES: Record<string, string> = {
+  harlot: 'Визит путаны',
+  bodyguard: 'Ночная охрана',
+  mafia: 'Выстрел мафии',
+  donCheck: 'Проверка дона',
+  consigliere: 'Совет консильере',
+  blackmailer: 'Компромат',
+  doctor: 'Ночной обход',
+  lawyer: 'Защита адвоката',
+  sheriff: 'Проверка комиссара',
+  vigilante: 'Пистолет мстителя',
+  hunter: 'Метка охотника',
+  maniac: 'Нож маньяка',
+};
+
+function feltPlayer(view: ClientView): HTMLElement {
+  const self = view.self;
+  const action = self?.action ?? null;
+  const hint = action
+    ? action.kind === 'vote'
+      ? 'Голосуйте: нажмите на игрока за столом'
+      : 'Ваш ход: нажмите на игрока за столом'
+    : self?.alive
+      ? 'Ждите хода ведущего'
+      : 'Вы выбыли — следите за партией';
+  return h(
+    'div',
+    { class: 'felt-body' },
+    h('span', { class: 'felt-icon' }, icon(phaseIconName(view.phase), 30)),
+    h('b', { class: 'felt-title', text: phaseName(view) }),
+    action ? h('span', { class: 'felt-step', text: action.title }) : null,
+    self && self.role
+      ? h('span', { class: 'felt-actor' }, `${self.name} · ${roleName(self.role)}`)
+      : null,
+    timerDial(view.timer),
+    h('p', { class: 'felt-hint', text: hint }),
+  );
 }
 
 function tableTopbar(
   app: App,
-  opts: {
-    code: string | null;
-    phase: string;
-    online: boolean;
-    host: boolean;
-  },
-): HTMLElement {  return h(
+  opts: { code: string | null; phase: string; online: boolean; host: boolean },
+): HTMLElement {
+  return h(
     'header',
     { class: 'table-topbar' },
     brand(),
@@ -296,24 +334,6 @@ function tableTopbar(
   );
 }
 
-export function connectionBanner(app: App): HTMLElement | null {
-  if (app.status === 'online' || app.status === 'idle') return null;
-  if (app.mode === 'local') return null;
-  return h(
-    'div',
-    { class: `net-banner table-net-banner net-banner--${app.status}` },
-    icon(app.status === 'reconnecting' ? 'rotate-cw' : 'wifi-off', 15),
-    h('span', {
-      text:
-        app.status === 'reconnecting'
-          ? 'Связь с комнатой потеряна. Переподключаемся…'
-          : app.status === 'connecting'
-            ? 'Подключаемся к комнате…'
-            : app.uiError || 'Нет связи с комнатой.',
-    }),
-  );
-}
-
 export function micButton(app: App): HTMLElement {
   const allowed = app.micAllowed();
   const on = app.micOn;
@@ -345,156 +365,22 @@ export function micButton(app: App): HTMLElement {
   );
 }
 
-function corner(className: string): HTMLElement {
-  return h('span', { class: `frame-corner ${className}`, 'aria-hidden': 'true' });
-}
-
-function tableFrame(
-  clock: HTMLElement,
-  content: HTMLElement,
-  feed: HTMLElement,
-  extraClass = '',
-): HTMLElement {
+export function connectionBanner(app: App): HTMLElement | null {
+  if (app.status === 'online' || app.status === 'idle') return null;
+  if (app.mode === 'local') return null;
   return h(
     'div',
-    { class: `table-frame ${extraClass}`.trim() },
-    corner('frame-corner--tl'),
-    corner('frame-corner--tr'),
-    corner('frame-corner--bl'),
-    corner('frame-corner--br'),
-    clock,
-    h('div', { class: 'table-center-body' }, content),
-    feed,
+    { class: `net-banner table-net-banner net-banner--${app.status}` },
+    icon(app.status === 'reconnecting' ? 'rotate-cw' : 'wifi-off', 15),
+    h('span', {
+      text:
+        app.status === 'reconnecting'
+          ? 'Связь с комнатой потеряна. Переподключаемся…'
+          : app.status === 'connecting'
+            ? 'Подключаемся к комнате…'
+            : app.uiError || 'Нет связи с комнатой.',
+    }),
   );
-}
-
-function clockLabel(state?: GameState, view?: ClientView): string {
-  if (view) {
-    if (view.phase === 'night') return `Ночь ${view.night}`;
-    if (view.phase === 'morning') return `Утро ${view.night}`;
-    if (view.phase === 'day') return `День ${view.day}`;
-    if (view.phase === 'vote') return 'Голосование';
-    if (view.phase === 'verdict') return 'Приговор';
-    if (view.phase === 'ended') return 'Итог';
-    return 'Стол';
-  }
-  if (state) {
-    if (state.phase === 'night') return `Ночь ${state.night}`;
-    if (state.phase === 'morning') return `Утро ${state.night}`;
-    if (state.phase === 'day') return `День ${state.day}`;
-    if (state.phase === 'vote') return 'Голосование';
-    if (state.phase === 'verdict') return 'Приговор';
-    if (state.phase === 'ended') return 'Итог';
-    if (state.phase === 'deal') return 'Раздача';
-    return 'Стол';
-  }
-  return 'Стол';
-}
-
-function phaseIcon(state?: GameState, view?: ClientView): string {
-  const phase = view?.phase ?? state?.phase;
-  if (phase === 'night') return 'moon';
-  if (phase === 'morning') return 'sun';
-  if (phase === 'day') return 'sun';
-  if (phase === 'vote') return 'gavel';
-  if (phase === 'verdict') return 'gavel';
-  if (phase === 'ended') return 'skull';
-  return 'moon';
-}
-
-function clockHint(state?: GameState, view?: ClientView): string {
-  const phase = view?.phase ?? state?.phase;
-  if (phase === 'night') return 'город спит';
-  if (phase === 'morning') return 'город просыпается';
-  if (phase === 'day') return 'обсуждение';
-  if (phase === 'vote') return 'голосование';
-  if (phase === 'verdict') return 'приговор';
-  if (phase === 'ended') return 'дело закрыто';
-  if (phase === 'deal') return 'раздача ролей';
-  return 'дело открыто';
-}
-
-function tableClock(state?: GameState, view?: ClientView): HTMLElement {
-  const timer = view?.timer ?? state?.timer ?? null;
-  const label = clockLabel(state, view);
-  if (timer) {
-    const remaining = timer.running
-      ? Math.max(0, timer.endsAt - Date.now())
-      : Math.max(0, timer.remaining);
-    const fraction = timer.duration > 0 ? Math.max(0, Math.min(1, remaining / timer.duration)) : 0;
-    const dial = h(
-      'div',
-      { class: 'clock-dial', style: `--p:${fraction}` },
-      h('span', {
-        class: 'clock-time',
-        text: fmtClock(remaining),
-        dataset: {
-          timer: '',
-          ends: String(timer.endsAt),
-          remaining: String(timer.remaining),
-          running: timer.running ? '1' : '0',
-        },
-      }),
-      h('span', { class: 'clock-caption', text: timer.kind === 'vote' ? 'до приговора' : 'до дня' }),
-    );
-    dial.dataset.timerDial = '';
-    dial.dataset.ends = String(timer.endsAt);
-    dial.dataset.remaining = String(timer.remaining);
-    dial.dataset.running = timer.running ? '1' : '0';
-    dial.dataset.duration = String(timer.duration);
-    return h(
-      'div',
-      { class: 'table-clock' },
-      dial,
-      h('span', { class: 'table-clock-label', text: label }),
-    );
-  }
-  return h(
-    'div',
-    { class: 'table-clock table-clock--static' },
-    h(
-      'div',
-      { class: 'clock-static' },
-      icon(phaseIcon(state, view), 24),
-      h('b', { text: label.split(' ')[0] }),
-      h('span', { text: label.split(' ').slice(1).join(' ') || '1947' }),
-    ),
-    h('span', { class: 'table-clock-label', text: clockHint(state, view) }),
-  );
-}
-
-function tableFeed(entries: { at: number; text: string; secret: boolean }[], mode: SeatMode): HTMLElement {
-  const shown = entries.filter((entry) => mode === 'host' || !entry.secret).slice(-4);
-  return h(
-    'div',
-    { class: 'table-feed' },
-    h(
-      'div',
-      { class: 'table-feed-head' },
-      icon('file-text', 13),
-      h('span', { text: mode === 'host' ? 'Хроника дела' : 'Город говорит' }),
-      h('i', { text: String(entries.length) }),
-    ),
-    shown.length > 0
-      ? h(
-          'div',
-          { class: 'table-feed-list' },
-          ...shown.map((entry) =>
-            h(
-              'p',
-              { class: entry.secret ? 'is-secret' : '' },
-              h('span', { text: fmtTime(entry.at) }),
-              h('b', { text: entry.text }),
-            ),
-          ),
-        )
-      : h('p', { class: 'table-feed-empty', text: 'Пока тихо. Город ждёт.' }),
-  );
-}
-
-function logEntries(state?: GameState, view?: ClientView): { at: number; text: string; secret: boolean }[] {
-  if (state) return state.log;
-  return view?.log ?? [];
 }
 
 function tableLog(
@@ -550,45 +436,32 @@ export function hostTableView(app: App): HTMLElement {
     state.phase === 'night' && state.nightStep
       ? new Set(targetsForCurrentStep(state).map((player) => player.id))
       : new Set<string>();
-  const selected = state.nightStep ? state.picks[state.nightStep] : null;
-  const counts = state.phase === 'vote' ? voteCounts(state) : {};
   const ctx: SeatContext = {
     mode: 'host',
     app,
     state,
     seats: state.players.map((p) => p.id),
     targets,
-    selected,
+    selected: state.nightStep ? state.picks[state.nightStep] : null,
     actorId: currentActor(state)?.id ?? null,
-    votes: counts,
+    votes: state.phase === 'vote' ? voteCounts(state) : {},
     voted: new Set(Object.keys(state.votes)),
     speaking: app.speakingIds,
   };
-
-  const layout = seatLayout(state.players, ctx);
-  const centerSlot = layout[1].querySelector('.table-center-slot');
-  const content = phasePanel(app, state);
-  centerSlot?.append(
-    tableFrame(
-      tableClock(state),
-      content,
-      tableFeed(logEntries(state), 'host'),
-      'table-frame--host',
-    ),
-  );
 
   return h(
     'div',
     { class: 'table-screen table-screen--host' },
     tableTopbar(app, {
       code: state.mode === 'online' ? state.code : null,
-      phase: clockLabel(state),
+      phase: phaseName(state),
       online: state.mode === 'online',
       host: true,
     }),
     connectionBanner(app),
-    h('div', { class: 'table-stage' }, ...layout),
-    tableLog(app, logEntries(state), 'host'),
+    tableArena(state.players, ctx, feltHost(state)),
+    h('section', { class: 'table-action' }, phasePanel(app, state)),
+    tableLog(app, state.log, 'host'),
     app.playerModalId ? playerModal(app, state) : null,
   );
 }
@@ -616,30 +489,23 @@ export function playerTableView(app: App): HTMLElement {
     selfId: self?.id,
   };
 
-  const layout = seatLayout(view.players, ctx);
-  const centerSlot = layout[1].querySelector('.table-center-slot');
-  const center = isSpectator ? SpectatorView({ view }) : GamePlayerView({ view, app });
-  centerSlot?.append(
-    tableFrame(
-      tableClock(undefined, view),
-      center,
-      tableFeed(logEntries(undefined, view), 'player'),
-      `table-frame--player${isSpectator ? ' table-frame--spectator' : ''}`,
-    ),
-  );
-
   return h(
     'div',
     { class: `table-screen table-screen--player${isSpectator ? ' is-spectator' : ''}` },
     tableTopbar(app, {
       code: view.code,
-      phase: clockLabel(undefined, view),
+      phase: phaseName(view),
       online: view.mode === 'online' && !!self,
       host: false,
     }),
     connectionBanner(app),
-    h('div', { class: 'table-stage' }, ...layout),
-    tableLog(app, logEntries(undefined, view), 'player'),
+    tableArena(view.players, ctx, feltPlayer(view)),
+    h(
+      'section',
+      { class: 'table-action' },
+      isSpectator ? SpectatorView({ view }) : GamePlayerView({ view, app }),
+    ),
+    tableLog(app, view.log, 'player'),
     ...playerOverlays(app),
   );
 }

@@ -293,6 +293,10 @@ export function roleCardContent(opts: {
   return h(
     'div',
     { class: `role-card paper role-card--${role.team}${opts.compact ? ' role-card--compact' : ''}` },
+    h('span', { class: 'role-corner role-corner--tl', 'aria-hidden': 'true' }),
+    h('span', { class: 'role-corner role-corner--tr', 'aria-hidden': 'true' }),
+    h('span', { class: 'role-corner role-corner--bl', 'aria-hidden': 'true' }),
+    h('span', { class: 'role-corner role-corner--br', 'aria-hidden': 'true' }),
     h(
       'header',
       { class: 'role-card-head' },
