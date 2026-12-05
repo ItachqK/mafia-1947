@@ -4459,6 +4459,12 @@ a {
   border-top: 1px solid var(--line);
 }
 
+.player-file-ended {
+  align-self: center;
+  color: var(--ink-mute);
+  font-size: 11.5px;
+}
+
 /* ==================================================================== toasts */
 
 .toasts {

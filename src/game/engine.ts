@@ -753,6 +753,7 @@ export function resetForLobby(state: GameState): void {
 }
 
 export function adminSetAlive(state: GameState, playerId: string, alive: boolean): boolean {
+  if (state.phase === 'ended') return false;
   const player = findPlayer(state, playerId);
   if (!player) return false;
   if (player.alive === alive) return false;

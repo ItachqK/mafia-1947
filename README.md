@@ -21,6 +21,8 @@
 
 ![Экран ведущего](docs/preview-host.jpg)
 
+![Экран игрока](docs/preview-player.png)
+
 ## Быстрый старт
 
 ### Онлайн-комната

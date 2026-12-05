@@ -1227,16 +1227,18 @@ function playerModal(app: App, state: GameState): HTMLElement {
               icon('trash-2', 16),
               'Убрать со стола',
             )
-          : h(
-              'button',
-              {
-                class: `btn ${player.alive ? 'btn--outline' : 'btn--primary'}`,
-                type: 'button',
-                onclick: () => app.adminToggleAlive(player.id),
-              },
-              icon(player.alive ? 'log-out' : 'rotate-ccw', 16),
-              player.alive ? 'Вывести из игры' : 'Вернуть в игру',
-            ),
+          : state.phase === 'ended'
+            ? h('span', { class: 'player-file-ended', text: 'Партия окончена. Роли вскрыты.' })
+            : h(
+                'button',
+                {
+                  class: `btn ${player.alive ? 'btn--outline' : 'btn--primary'}`,
+                  type: 'button',
+                  onclick: () => app.adminToggleAlive(player.id),
+                },
+                icon(player.alive ? 'log-out' : 'rotate-ccw', 16),
+                player.alive ? 'Вывести из игры' : 'Вернуть в игру',
+              ),
         state.mode === 'local' && player.role
           ? h(
               'button',
